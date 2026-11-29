@@ -19,6 +19,7 @@ services:
       NODE_ENV: "${NODE_ENV:-production}"
       PORT: "${PORT:-4000}"
       GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
+      GEMINI_MODEL: "${GEMINI_MODEL:-}"
       GOOGLE_API_KEY: "${GOOGLE_API_KEY:-}"
       LAWYER_API_KEY: "${LAWYER_API_KEY:-}"
       JWT_SECRET: "${JWT_SECRET:-}"

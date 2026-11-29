@@ -1,6 +1,8 @@
 # 🇮🇳 LegalSetu – India’s AI-Powered Multilingual Legal Assistant 🤖📚⚖️
 
-This version packages the existing LegalSetu project from main commit `fbe931b` (29 July 2025). The Docker setup and optional-provider startup changes are the new work in this checkout.
+This version packages the [original LegalSetu application](https://github.com/Immortal-CyberGuy/legalsetu/commit/fbe931b) from 29 July 2025. The submission work adds Docker packaging, startup without credentials and configurable providers.
+
+See the [Round 2 submission checklist](SUBMISSION_CHECKLIST.md) for the verified checks, remaining voice-demo work and required deliverables.
 
 ## Run with Docker
 
@@ -25,6 +27,7 @@ Copy the root `.env.example` to `.env` beside `docker-compose.yml` and fill in o
 | `VITE_FIREBASE_API`, `VITE_FIREBASE_AUTH`, `VITE_FIREBASE_ID`, `VITE_FIREBASE_APP_ID` | Firebase web app configuration for authentication. Enable the desired email/password and Google sign-in providers and authorize the frontend hostname in Firebase. |
 | `VITE_FIREBASE_BUCKET`, `VITE_FIREBASE_SENDER`, `VITE_FIREBASE_MEASURE` | Additional public Firebase web config from the same project, as applicable. |
 | `VITE_LAWYER_API_KEY`, `LAWYER_API_KEY` | Separate keys for the browser Maps JavaScript API and server-side Places lookup. Restrict each key to its intended APIs and allowed callers. |
+| `GEMINI_MODEL` | Optional Gemini model for text and vision. The default is `gemini-3.1-flash-lite`. Choose a model available to your API project. |
 | `GEMINI_API_KEY`, `GOOGLE_API_KEY` | Server credentials for Gemini and Google translation/speech services, respectively. Enable the relevant APIs on your provider project. |
 | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_SSL_CA` | An existing MySQL server for database-backed operations. Use a database host reachable from the container. On Docker Desktop use `host.docker.internal` for a database running on the host. |
 | `AWS_REGION`, `AWS_S3_BUCKET_NAME`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | Existing S3 bucket for file operations. Supply scoped AWS credentials or an appropriate runtime role. Use the session token when using temporary AWS credentials. |

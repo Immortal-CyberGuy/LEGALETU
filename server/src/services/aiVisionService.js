@@ -1,5 +1,6 @@
 // server/src/services/aiVisionService.js
 const { GoogleGenerativeAI } = require('@google/generative-ai');
+const { geminiModel, getAnswerText } = require('../config/gemini');
 const path = require('path');
 const { convertPdfToImage } = require('../utils/pdfToImage');
 const fs = require('fs');
@@ -8,7 +9,7 @@ class AIVisionService {
   get model() {
     if (!this.geminiModel) {
       const client = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-      this.geminiModel = client.getGenerativeModel({ model: "gemini-1.5-flash" });
+      this.geminiModel = client.getGenerativeModel({ model: geminiModel });
     }
     return this.geminiModel;
   }
@@ -70,7 +71,7 @@ Return only the JSON array as specified above.
 
       const result = await this.model.generateContent([prompt, imageData]);
       const response = await result.response;
-      const text = response.text();
+      const text = getAnswerText(response);
       const formFields = this.extractJsonFromResponse(text);
 
       

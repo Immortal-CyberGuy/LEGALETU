@@ -4,7 +4,7 @@ const { pool } = require('../config/database');
 const { authenticateToken } = require('../middleware/auth');
 const { uploadS3, uploadLocal } = require('../config/multer-s3');
 const { s3 } = require('../config/s3');
-const axios = require('axios');
+const { generateText } = require('../config/gemini');
 
 const router = express.Router();
 
@@ -474,9 +474,7 @@ async function processDocumentAnalysis(documentId, file, language) {
 // Gemini API function (from your analyze.js)
 async function callGeminiForAnalysis(text) {
   try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${process.env.GEMINI_API_KEY}`;
-    
-    const response = await axios.post(url, {
+    const result = await generateText({
       contents: [{
         parts: [{
           text: `You are an expert legal assistant. Analyze this legal document and return a detailed analysis in JSON format:
@@ -496,15 +494,12 @@ Document text:
 ${text.slice(0, 10000)}`
         }]
       }]
-    }, {
-      headers: { 'Content-Type': 'application/json' }
     });
-
-    const rawText = response.data?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+    const rawText = result || '{}';
     const cleaned = rawText.replace(/``````/g, '').trim();
     return JSON.parse(cleaned);
   } catch (error) {
-    console.error('Gemini analysis error:', error);
+    console.error('Gemini analysis error:', error.code || error.name);
     return {
       summary: 'Analysis completed but detailed insights unavailable.',
       clauses: [],

@@ -7,7 +7,7 @@ const crypto = require('crypto');
 const pdfParse = require('pdf-parse');
 const mammoth = require('mammoth');
 const Tesseract = require('tesseract.js');
-const axios = require('axios');
+const { generateText } = require('./src/config/gemini');
 const path = require('path');
 const { Translate } = require('@google-cloud/translate').v2;
 
@@ -98,8 +98,6 @@ const extractTextFromAny = async (filePath, mime, ext) => {
 
 // --- Gemini API call for document analysis ---
 const callGeminiFlash = async (text) => {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${process.env.GEMINI_API_KEY}`;
-
   const prompt = `
 You are an expert legal assistant whose primary responsibility is to protect the user. Carefully read the legal document below and return a detailed, user-centric analysis that simplifies legal jargon and highlights any content that could negatively affect the user.
 
@@ -129,16 +127,10 @@ Here is the document:
 `.trim();
 
   try {
-    const response = await axios.post(
-      url,
-      {
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0 }
-      },
-      { headers: { 'Content-Type': 'application/json' } }
-    );
-
-    let raw = response.data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+    const raw = await generateText({
+      contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: { temperature: 0 }
+    });
 
     if (!raw) throw new Error('Empty response from Gemini');
 
@@ -170,8 +162,6 @@ Here is the document:
 
 // --- Gemini API call for chatbot ---
 const callGeminiChat = async (query, history = []) => {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${process.env.GEMINI_API_KEY}`;
-
   const context = history.length > 0
     ? `Chat history to understand context:\n${history.join('\n')}\n\nUser's current question: ${query}`
     : `User's question: ${query}`;
@@ -230,11 +220,8 @@ ${context}
     }
   };
 
-  const response = await axios.post(url, body, {
-    headers: { 'Content-Type': 'application/json' },
-  });
-
-  return response.data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim()
+  const reply = await generateText(body);
+  return reply
     || 'Sorry, I could not process your query. Please try again.';
 };
 
@@ -421,17 +408,9 @@ Full document text (only search if needed):
 """${fullText.slice(0, 100000)}"""
 `;
 
-    const response = await axios.post(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${process.env.GEMINI_API_KEY}`,
-      {
-        contents: [{
-          parts: [{ text: geminiQuery }]
-        }]
-      },
-      { headers: { 'Content-Type': 'application/json' } }
-    );
-
-    let reply = response.data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
+    let reply = await generateText({
+      contents: [{ parts: [{ text: geminiQuery }] }]
+    });
 
     // Translate reply if needed
     if (language !== 'en') {
