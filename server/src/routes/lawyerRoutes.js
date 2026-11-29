@@ -33,8 +33,6 @@ router.get("/nearby", async (req, res) => {
           reviews: detail.result?.user_ratings_total || null,
           mapsUrl: detail.result?.url || null,
           location: place.geometry.location,
-          experience: `${Math.floor(Math.random() * 20 + 1)} yrs`,
-          distance: "≈ within 5km",
         };
       })
     );

@@ -51,8 +51,8 @@ const FileUploader: React.FC<Props> = ({
           type="file"
           id="fileInput"
           multiple
-          accept=".pdf,.doc,.docx,.txt,.jpg,.jpeg,.png"
-          onChange={(e) => onFiles(Array.from(e.target.files || []))}
+          accept=".pdf,.docx,.txt,.jpg,.jpeg,.png"
+          onChange={e => { onFiles(Array.from(e.target.files || [])); e.target.value = ''; }}
           className="hidden"
         />
 

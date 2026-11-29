@@ -1,0 +1,36 @@
+name: Check the guest Docker app
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  guest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start from the public checkout
+        run: docker compose up --build --wait --wait-timeout 120
+      - name: Use the same sample agreement as the browser
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=http://127.0.0.1:3080
+          curl -fsS "$base/health" | jq -e '.services.storage == "local" and .services.gemini == "not configured"'
+          curl -fsS "$base/" | grep -q 'id="root"'
+          curl -fsS "$base/sample-rental-agreement.pdf" -o "$RUNNER_TEMP/lease.pdf"
+          curl -fsS -F "file=@$RUNNER_TEMP/lease.pdf;type=application/pdf" "$base/api/analyze" > "$RUNNER_TEMP/analysis.json"
+          jq -e '.analysis._meta.mode == "local"' "$RUNNER_TEMP/analysis.json"
+          jq '{query:"How much notice to vacate?", fullText:.analysis.fullText}' "$RUNNER_TEMP/analysis.json" |
+            curl -fsS -H 'Content-Type: application/json' --data-binary @- "$base/api/chat" |
+            jq -e '.mode == "local" and (.reply | contains("30 days"))'
+      - name: Show application logs on failure
+        if: failure()
+        run: docker compose logs --tail=60
+      - name: Stop the test app
+        if: always()
+        run: docker compose down

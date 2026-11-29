@@ -31,7 +31,7 @@ const Footer: React.FC<FooterProps> = ({ setActiveSection }) => {
                         </motion.div>
             </div>
             <p className="text-gray-400 text-sm leading-relaxed mb-4">
-              <LocalizedText text="India’s first AI-powered legal assistant. Fast, accurate, and multilingual legal services." />
+              <LocalizedText text="Multilingual tools for understanding Indian law, reading documents and filling forms." />
             </p>
           </div>
 
@@ -86,8 +86,11 @@ const Footer: React.FC<FooterProps> = ({ setActiveSection }) => {
                   className="hover:underline  bg-transparent border-none p-0"
                   onClick={() => setActiveSection('cases')}
                 >
-                  <LocalizedText text="Constitution" />
+                  <LocalizedText text="Constitution Explorer" />
                 </button></li>
+              <li><button className="hover:underline" onClick={() => setActiveSection('advocate')}>
+                <LocalizedText text="Find an Advocate" />
+              </button></li>
             </ul>
           </div>
 

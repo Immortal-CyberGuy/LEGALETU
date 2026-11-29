@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { speechLocale, speechInputError } from '../services/speech';
 import { API_BASE_URL } from '../services/api';
 import React, { useState, useRef, useEffect } from 'react';
 
@@ -20,6 +21,8 @@ interface Message {
 }
 
 const defaultSuggestions = [
+  'What does Article 14 say about equality?',
+  'Where does the Constitution mention the right to education?',
   'Can my landlord evict me without notice in India?',
   'What should I do if I was fired without reason?',
   'How to file a workplace harassment complaint?',
@@ -27,17 +30,22 @@ const defaultSuggestions = [
   'What are my rights if police arrest me?',
 ];
 
-const ChatInterface = () => {
+const ChatInterface = ({ owner = 'guest' }: { owner?: string }) =>
+  <AssistantConversation key={owner} owner={owner} />;
+
+const AssistantConversation = ({ owner }: { owner: string }) => {
+  const historyKey = 'legalsetu:' + encodeURIComponent(owner) + ':assistant-chat';
   const [messages, setMessages] = useState<Message[]>([]);
   const [inputText, setInputText] = useState('');
   const [isThinking, setIsThinking] = useState(false);
   const [typingId, setTypingId] = useState<string | null>(null);
   const [isRecording, setIsRecording] = useState(false);
+  const [voiceNotice, setVoiceNotice] = useState('');
 
   const chatRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<any>(null);
 
-  const { language, headerTitle, headerSubtitle, t } = useTranslation();
+  const { language, t } = useTranslation();
   const [suggestions, setSuggestions] = useState<string[]>(defaultSuggestions);
   const [inputPlaceholder, setInputPlaceholder] = useState('Ask something about Indian law...');
 
@@ -108,7 +116,7 @@ const ChatInterface = () => {
 
   const animateBotTyping = (fullText: string) => {
     const botId = Date.now().toString();
-    const botMessage: Message = { id: botId, text: '', sender: 'bot' };
+    const botMessage: Message = { id: botId, text: '', sender: 'bot', language };
     setMessages((prev) => [...prev, botMessage]);
     setTypingId(botId);
 
@@ -128,11 +136,14 @@ const ChatInterface = () => {
   };
 
  
+  useEffect(() => () => recognitionRef.current?.abort(), [language]);
+
   const toggleMic = () => {
+    setVoiceNotice('');
     if (isThinking) return;
 
     if (!('webkitSpeechRecognition' in window || 'SpeechRecognition' in window)) {
-      alert('Speech recognition not supported in this browser.');
+      setVoiceNotice(speechInputError());
       return;
     }
 
@@ -142,7 +153,7 @@ const ChatInterface = () => {
       const recognition = new SpeechRecognition();
       recognitionRef.current = recognition;
 
-      recognition.lang = language || 'en-IN';
+      recognition.lang = speechLocale(language);
       recognition.interimResults = false;
       recognition.maxAlternatives = 1;
 
@@ -151,7 +162,7 @@ const ChatInterface = () => {
       };
 
       recognition.onerror = (event: any) => {
-        console.error('Speech recognition error:', event.error);
+        if (event.error !== 'aborted') setVoiceNotice(speechInputError(event.error));
         setIsRecording(false);
       };
 
@@ -166,7 +177,7 @@ const ChatInterface = () => {
         setIsRecording(false);
       };
 
-      recognition.start();
+      try { recognition.start(); } catch { setVoiceNotice(speechInputError()); }
     } else {
       recognitionRef.current?.stop();
       setIsRecording(false);
@@ -182,7 +193,7 @@ const ChatInterface = () => {
 // Load from sessionStorage on mount
 // Restore from sessionStorage once on mount
 useEffect(() => {
-  const saved = sessionStorage.getItem('chatMessages');
+  const saved = sessionStorage.getItem(historyKey);
   if (saved) {
     try {
       const parsed: Message[] = JSON.parse(saved);
@@ -199,7 +210,7 @@ useEffect(() => {
 // Debounced save to sessionStorage on message updates
 useEffect(() => {
   const timeout = setTimeout(() => {
-    sessionStorage.setItem('chatMessages', JSON.stringify(messages));
+    try { sessionStorage.setItem(historyKey, JSON.stringify(messages)); } catch { /* This conversation still works in memory. */ }
     // console.log('✅ Final save to session:', messages);
   }, 500); // Save only after 500ms of inactivity
 
@@ -212,7 +223,7 @@ const handleClearChat = () => {
   setClearing(true);
   setTimeout(() => {
     setMessages([]);
-    sessionStorage.removeItem("chatHistory");
+    sessionStorage.removeItem(historyKey);
     setClearing(false);
   }, 500); // match animation duration
 };
@@ -354,7 +365,7 @@ return (
           transition={{ duration: 0.35 }}
         >
           <div className="flex items-end gap-2 max-w-[80%]">
-            {msg.sender === 'bot' && (
+            {msg.sender === 'bot' && msg.id !== typingId && (
               <div className="w-9 h-9 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center text-lg shadow">
                 🤖
               </div>
@@ -378,9 +389,9 @@ return (
                 </p>
               ))}
 
-              {msg.sender === 'bot' && (
-  <div className="absolute bottom-1 right-1 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
-    <VoicePlayer text={msg.text} />
+              {msg.sender === 'bot' && msg.id !== typingId && (
+  <div className="flex justify-end mt-1">
+    <VoicePlayer text={msg.text} language={msg.language || language} />
   </div>
 )}
 
@@ -400,6 +411,7 @@ return (
           </AnimatePresence>
         </div>
 
+        {voiceNotice && <p role="status" className="px-4 text-sm text-amber-800">{voiceNotice}</p>}
         {/* Chat Input */}
         <div className="p-4 border-t bg-white/60 backdrop-blur flex items-center gap-3">
           <div className="relative flex-1">
@@ -418,6 +430,7 @@ return (
             />
             <button
               onClick={toggleMic}
+              aria-label={isRecording ? "Stop recording" : "Ask by voice"}
               disabled={isThinking}
               className={`absolute right-3 top-1/2 -translate-y-1/2 transition-all duration-200 ${
                 isRecording

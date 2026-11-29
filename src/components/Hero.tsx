@@ -1,12 +1,11 @@
 import React, { useRef, useState } from 'react';
-import { MessageSquare, FileText, Mic, Globe, Scale, Sparkles, ArrowRight, Play } from 'lucide-react';
+import { MessageSquare, FileText, Mic, Globe, Scale, Sparkles, ArrowRight, Search } from 'lucide-react';
 import { motion, useAnimation } from 'framer-motion';
 import LocalizedText from './LocalizedText';
 import { useTranslation } from '../contexts/TranslationContext';
 
 interface HeroProps {
   setActiveSection: (section: string) => void;
-  onGetStarted: () => void;
 }
 
 const dropVariants = {
@@ -88,7 +87,7 @@ const Hero: React.FC<HeroProps> = ({ setActiveSection }) => {
             </h1>
             
             <p className="text-xl text-gray-600 mb-10 leading-relaxed max-w-2xl">
-              <LocalizedText text="Get instant legal advice, document analysis, and form assistance in multiple Indian languages. Our advanced AI advocate helps you navigate complex legal matters with confidence." />
+              <LocalizedText text="Ask a legal question, understand a document, or fill a form in your preferred language. You can start with your voice or type." />
             </p>
             
             <div className="flex flex-col sm:flex-row gap-4 justify-center lg:justify-start mb-12">
@@ -105,37 +104,14 @@ const Hero: React.FC<HeroProps> = ({ setActiveSection }) => {
               <motion.button
                 whileHover={{ scale: 1.05, y: -2 }}
                 whileTap={{ scale: 0.95 }}
+                onClick={() => document.getElementById('legal-tools')?.scrollIntoView({ behavior: 'smooth' })}
                 className="group bg-white/80 backdrop-blur-sm text-gray-700 px-8 py-4 rounded-2xl font-semibold text-lg border border-gray-200 hover:border-blue-300 shadow-lg hover:shadow-xl transition-all duration-300 flex items-center justify-center"
               >
-                <Play className="mr-2 w-5 h-5" />
-                <LocalizedText text="Watch Demo" />
+                <Search className="mr-2 w-5 h-5" />
+                <LocalizedText text="Explore tools" />
               </motion.button>
             </div>
 
-            {/* Stats */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-8">
-              {[
-                { number: '100%', label: 'Confidential' },
-                { number: '10+', label: 'Languages' },
-                { number: '24/7', label: 'Availability' },
-                { number: '< 1 min', label: 'Response Time' },
-              ].map((stat, index) => (
-                <motion.div
-                  key={index}
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.5 + index * 0.1 }}
-                  className="text-center"
-                >
-                  <div className="text-3xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
-                    {stat.number}
-                  </div>
-                  <div className="text-sm text-gray-500 font-medium">
-                    <LocalizedText text={stat.label} />
-                  </div>
-                </motion.div>
-              ))}
-            </div>
           </motion.div>
 
           {/* Right Content - Draggable, Drop-in, Floating AI Assistant Card */}

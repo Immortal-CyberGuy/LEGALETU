@@ -1,13 +1,12 @@
-import { API_BASE_URL } from '../services/api';
-import React, { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { useTranslation } from '../contexts/TranslationContext.tsx';
-import LanguageSelector from './Document/LanguageSelector';
-import FileUploader from './Document/FileUploader.tsx';
-import DocumentList from './Document/DocumentList.tsx';
-import AnalysisModal from './Document/AnalysisModal.tsx';
-import ChatHeader from './ChatHeader.tsx';
-import LocalizedText from './LocalizedText.tsx';
+import { API_BASE_URL } from '../services/api';
+import { useTranslation } from '../contexts/TranslationContext';
+import FileUploader from './Document/FileUploader';
+import DocumentList from './Document/DocumentList';
+import AnalysisModal from './Document/AnalysisModal';
+import ChatHeader from './ChatHeader';
+import LocalizedText from './LocalizedText';
 
 interface AnalysisResult {
   summary: string;
@@ -15,259 +14,131 @@ interface AnalysisResult {
   risks: string[];
   suggestions: string[];
   fullText: string;
-  _meta?: {
-    pages: number;
-    pageMetadata: Record<string, any>;
-  };
+  _meta?: { pages: number; pageMetadata: Record<string, any> };
 }
 
 interface UploadedDocument {
   id: string;
-  analysisId?: string;  // Changed from docId to analysisId
+  analysisId?: string;
+  analysisLanguage?: string;
   name: string;
   type: string;
   size: string;
   uploadDate: Date;
   status: 'analyzing' | 'completed' | 'error';
   analysis?: AnalysisResult;
+  error?: string;
 }
 
-const DocumentUpload: React.FC = () => {
-  const [documents, setDocuments] = useState<UploadedDocument[]>([]);
+const documentLabels = ['Document Analysis', 'Upload a document or try the sample rental agreement.', 'Upload Document', 'Choose File', 'PDF, JPG, PNG, TXT, DOCX (max 10 MB)', 'Uploaded Documents', 'No documents uploaded'];
+
+function restoreDocuments(storageKey: string): UploadedDocument[] {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(storageKey) || '[]');
+    return Array.isArray(saved) ? saved.filter(doc => doc?.id && doc.status === 'completed' && doc.analysis) : [];
+  } catch {
+    return [];
+  }
+}
+
+export default function DocumentUpload({ owner = 'guest' }: { owner?: string }) {
+  const storageKey = 'legalsetu:documents:' + owner;
+  const [documents, setDocuments] = useState<UploadedDocument[]>(() => restoreDocuments(storageKey));
   const [dragActive, setDragActive] = useState(false);
   const [analysisView, setAnalysisView] = useState<string | null>(null);
-
+  const [sampleBusy, setSampleBusy] = useState(false);
+  const [sampleError, setSampleError] = useState('');
   const { language, t } = useTranslation();
-  const [localizedText, setLocalizedText] = useState({
-    headerTitle: 'Document Analysis',
-    headerSubtitle: 'Upload documents and get AI-powered insights.',
-    uploadLabel: 'Upload Document',
-    chooseFileLabel: 'Choose File',
-    fileTypesLabel: 'PDF, JPG, PNG, DOCX (Max 10MB)',
-    uploadedDocsLabel: 'Uploaded Documents',
-    noDocsLabel: 'No documents uploaded'
-  });
+  const [labels, setLabels] = useState(documentLabels);
 
   useEffect(() => {
-    const translateUI = async () => {
-      try {
-        const translations = await Promise.all([
-          t('Document Analysis'),
-          t('Upload documents and get AI-powered insights.'),
-          t('Upload Document'),
-          t('Choose File'),
-          t('PDF, JPG, PNG, DOCX (Max 10MB)'),
-          t('Uploaded Documents'),
-          t('No documents uploaded')
-        ]);
-        setLocalizedText({
-          headerTitle: translations[0],
-          headerSubtitle: translations[1],
-          uploadLabel: translations[2],
-          chooseFileLabel: translations[3],
-          fileTypesLabel: translations[4],
-          uploadedDocsLabel: translations[5],
-          noDocsLabel: translations[6]
-        });
-      } catch (error) {
-        // console.error('Translation error:', error);
-      }
-    };
-    translateUI();
-  }, [language, t]);
+    let active = true;
+    Promise.all(documentLabels.map(text => t(text)))
+      .then(result => { if (active) setLabels(result); });
+    return () => { active = false; };
+  }, [t]);
 
-  const handleFiles = async (files: File[]) => {
+  useEffect(() => {
     try {
-      for (const file of files) {
-        const id = Date.now().toString() + Math.random();
-        const newDoc: UploadedDocument = {
-          id,
-          name: file.name,
-          type: file.type,
-          size: file.size.toString(),
-          uploadDate: new Date(),
-          status: 'analyzing'
-        };
-
-        setDocuments(prev => [...prev, newDoc]);
-
-        const formData = new FormData();
-        formData.append('file', file);
-        formData.append('language', language);
-
-        const response = await fetch(`${API_BASE_URL}/api/analyze`, {
-          method: 'POST',
-          body: formData,
-        });
-
-        if (!response.ok) throw new Error('Analysis request failed');
-
-        const result = await response.json();
-
-        setDocuments(prev =>
-          prev.map(doc =>
-            doc.id === id
-              ? {
-                ...doc,
-                analysisId: result.analysisId, // Store backend analysisId
-                status: 'completed',
-                analysis: result.analysis ? {
-                  summary: result.analysis.summary || '',
-                  clauses: result.analysis.clauses || [],
-                  risks: result.analysis.risks || [],
-                  suggestions: result.analysis.suggestions || [],
-                  fullText: result.analysis.fullText || '',
-                  _meta: result.analysis._meta || { pages: 0, pageMetadata: {} }
-                } : undefined
-              }
-              : doc
-          )
-        );
-      }
-    } catch (error) {
-      // console.error('File processing error:', error);
-      setDocuments(prev =>
-        prev.map(doc =>
-          doc.status === 'analyzing'
-            ? { ...doc, status: 'error', analysis: undefined }
-            : doc
-        )
-      );
+      sessionStorage.setItem(storageKey, JSON.stringify(documents.filter(doc => doc.status === 'completed')));
+    } catch {
+      // Large documents can still be used in this tab when browser storage is full.
     }
-  };
+  }, [documents, storageKey]);
 
-  // Fetch analysis by analysisId when viewing
-  const fetchAnalysisById = async (analysisId: string) => {
-    try {
-      const response = await fetch(`${API_BASE_URL}/api/analysis/${analysisId}?lang=${language}`);
-      if (!response.ok) throw new Error('Failed to fetch analysis');
-      const data = await response.json();
-
-      setDocuments(prev =>
-        prev.map(doc =>
-          doc.analysisId === analysisId
-            ? { ...doc, analysis: data, status: 'completed' }
-            : doc
-        )
-      );
-    } catch (error) {
-      // console.error('Error fetching analysis:', error);
-    }
-  };
-
-  // When user selects a document to view analysis
+  const selected = analysisView ? documents.find(doc => doc.id === analysisView) : undefined;
+  const selectedId = selected?.id;
+  const analysisId = selected?.analysisId;
+  const savedLanguage = selected?.analysisLanguage;
   useEffect(() => {
-    if (analysisView) {
-      fetchAnalysisById(analysisView);
-    }
-  }, [analysisView, language]);
-
-
-  // Restore documents and analysisView on first load
-  useEffect(() => {
-    const savedDocs = sessionStorage.getItem('uploadedDocuments');
-    const savedView = sessionStorage.getItem('analysisViewId');
-
-    if (savedDocs) {
+    if (!selectedId || !analysisId || savedLanguage === language) return;
+    const controller = new AbortController();
+    async function refreshLanguage() {
       try {
-        const parsed: UploadedDocument[] = JSON.parse(savedDocs);
-        if (Array.isArray(parsed)) {
-          setDocuments(parsed);
-          // console.log('✅ Restored documents from session:', parsed);
+        const response = await fetch(`${API_BASE_URL}/api/analysis/${analysisId}?lang=${encodeURIComponent(language)}`, { signal: controller.signal });
+        if (!response.ok) return;
+        const analysis = await response.json();
+        if (!controller.signal.aborted && analysis.fullText) {
+          setDocuments(docs => docs.map(doc => doc.id === selectedId ? { ...doc, analysis, analysisLanguage: language } : doc));
         }
-      } catch (error) {
-        // console.error('❌ Failed to parse saved documents:', error);
+      } catch {
+        // The analysis already in this tab remains readable after a server restart.
       }
     }
+    refreshLanguage();
+    return () => controller.abort();
+  }, [analysisId, selectedId, savedLanguage, language]);
 
-    if (savedView) {
-      setAnalysisView(savedView);
+  async function analyzeFile(file: File, openWhenReady = false) {
+    const id = window.crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`;
+    setDocuments(docs => [...docs, { id, name: file.name, type: file.type, size: String(file.size), uploadDate: new Date(), status: 'analyzing' }]);
+    try {
+      if (file.size > 10 * 1024 * 1024) throw new Error('Choose a file smaller than 10 MB.');
+      const body = new FormData();
+      body.append('file', file);
+      body.append('language', language);
+      const response = await fetch(`${API_BASE_URL}/api/analyze`, { method: 'POST', body });
+      const result = await response.json();
+      if (!response.ok || !result.analysis?.fullText || !result.analysisId) {
+        throw new Error(result.error || 'Could not read this document. Try a PDF with selectable text.');
+      }
+      setDocuments(docs => docs.map(doc => doc.id === id ? { ...doc, analysisId: result.analysisId, analysisLanguage: language, analysis: result.analysis, status: 'completed' } : doc));
+      if (openWhenReady) setAnalysisView(id);
+    } catch (error) {
+      setDocuments(docs => docs.map(doc => doc.id === id ? { ...doc, status: 'error', error: error instanceof Error ? error.message : 'Upload failed. Try again.' } : doc));
     }
-  }, []);
+  }
 
-  // Save documents to sessionStorage when they change
-  useEffect(() => {
-    const timeout = setTimeout(() => {
-      sessionStorage.setItem('uploadedDocuments', JSON.stringify(documents));
-      // console.log('✅ Saved documents to session:', documents);
-    }, 400);
-
-    return () => clearTimeout(timeout);
-  }, [documents]);
-
-  // Save selected analysisView when it changes
-  useEffect(() => {
-    if (analysisView) {
-      sessionStorage.setItem('analysisViewId', analysisView);
-      // console.log('✅ Saved analysisView to session:', analysisView);
-    } else {
-      sessionStorage.removeItem('analysisViewId');
+  async function trySample() {
+    setSampleBusy(true);
+    setSampleError('');
+    try {
+      const response = await fetch('/sample-rental-agreement.pdf');
+      if (!response.ok) throw new Error();
+      const file = new File([await response.blob()], 'Sample rental agreement.pdf', { type: 'application/pdf' });
+      await analyzeFile(file, true);
+    } catch {
+      setSampleError('Could not open the sample PDF. Please try again.');
+    } finally {
+      setSampleBusy(false);
     }
-  }, [analysisView]);
-
-
-
+  }
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-[#e0f2ff] via-white to-[#f3e8ff] py-12 px-4">
-      <motion.div
-        initial={{ opacity: 0, y: 30 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.6, ease: "easeOut" }}
-        className="mx-auto w-full max-w-4xl px-4 sm:px-6 lg:px-8"
-      >
-        <ChatHeader
-          title={localizedText.headerTitle}
-          subtitle={localizedText.headerSubtitle}
-        />
-
-        {/* File Uploader */}
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.3, duration: 0.5 }}
-          className="mb-6"
-        >
-          <FileUploader
-            onFiles={handleFiles}
-            dragActive={dragActive}
-            setDragActive={setDragActive}
-            uploadLabel={localizedText.uploadLabel}
-            chooseFileLabel={localizedText.chooseFileLabel}
-            fileTypesLabel={localizedText.fileTypesLabel}
-          />
-          <p className="text-gray-500 text-sm mt-2 mb-0 text-center">
-            <LocalizedText text='(More Languages coming soon.)'/>
-          </p>
-
-        </motion.div>
-
-        {/* Document List */}
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.5, duration: 0.5 }}
-        >
-          <DocumentList
-            documents={documents}
-            onDelete={(id) => setDocuments(prev => prev.filter(d => d.id !== id))}
-            onViewAnalysis={(analysisId) => setAnalysisView(analysisId)}
-            uploadedDocsLabel={localizedText.uploadedDocsLabel}
-            noDocsLabel={localizedText.noDocsLabel}
-          />
-        </motion.div>
-
-        {/* Analysis Modal */}
-        {analysisView && (
-          <AnalysisModal
-            analysis={documents.find(d => d.analysisId === analysisView)?.analysis}
-            onClose={() => setAnalysisView(null)}
-          />
-        )}
+      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="mx-auto w-full max-w-4xl px-4 sm:px-6 lg:px-8">
+        <ChatHeader title={labels[0]} subtitle={labels[1]} />
+        <FileUploader onFiles={async files => { for (const file of files) await analyzeFile(file); }} dragActive={dragActive} setDragActive={setDragActive} uploadLabel={labels[2]} chooseFileLabel={labels[3]} fileTypesLabel={labels[4]} />
+        <div className="my-4 flex flex-wrap items-center justify-center gap-4">
+          <button type="button" disabled={sampleBusy} onClick={trySample} className="rounded-lg border border-blue-700 px-4 py-2 font-medium text-blue-800 hover:bg-blue-50 disabled:opacity-60">
+            <LocalizedText text={sampleBusy ? 'Reading sample…' : 'Try sample agreement'} />
+          </button>
+          <a href="/sample-rental-agreement.pdf" target="_blank" rel="noreferrer" className="text-sm text-blue-700 underline"><LocalizedText text="Read original PDF" /></a>
+        </div>
+        {sampleError && <p role="alert" className="mb-3 text-center text-red-700">{sampleError}</p>}
+        <DocumentList documents={documents} onDelete={id => setDocuments(docs => docs.filter(doc => doc.id !== id))} onViewAnalysis={id => setAnalysisView(id)} uploadedDocsLabel={labels[5]} noDocsLabel={labels[6]} />
+        {selected?.analysis && <AnalysisModal key={selected.id} owner={owner} analysisId={selected.analysisId} analysis={selected.analysis} onClose={() => setAnalysisView(null)} />}
       </motion.div>
     </div>
-
   );
-};
-
-export default DocumentUpload;
+}

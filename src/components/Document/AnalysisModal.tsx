@@ -18,6 +18,7 @@ type SpeechRecognitionEvent = Event & {
   };
 };
 
+import { speechLocale, speechInputError } from '../../services/speech';
 import { API_BASE_URL } from '../../services/api';
 import React, { useState, useEffect, useRef } from 'react';
 import { X, Mic } from 'lucide-react';
@@ -39,6 +40,8 @@ interface Analysis {
 
 interface Props {
   analysis?: Analysis;
+  analysisId?: string;
+  owner?: string;
   onClose: () => void;
 }
 
@@ -53,17 +56,28 @@ const Section: React.FC<{ title: string; children: React.ReactNode; color?: stri
   </div>
 );
 
-const AnalysisModal: React.FC<Props> = ({ analysis, onClose }) => {
+const AnalysisModal: React.FC<Props> = ({ analysis, analysisId, owner = 'guest', onClose }) => {
   if (!analysis) return null;
+  const historyKey = analysisId ? 'legalsetu:' + encodeURIComponent(owner) + ':document-chat:' + analysisId : '';
+  return <DocumentReview key={historyKey || owner} analysis={analysis} historyKey={historyKey} onClose={onClose} />;
+};
+
+const DocumentReview = ({ analysis, historyKey, onClose }: { analysis: Analysis; historyKey: string; onClose: () => void }) => {
 
   const [chatMode, setChatMode] = useState(false);
   const [showDocument, setShowDocument] = useState(false);
-  const [messages, setMessages] = useState<{ role: 'user' | 'bot'; text: string; timestamp: string }[]>([]);
+  const [messages, setMessages] = useState<{ role: 'user' | 'bot'; text: string; timestamp: string; language?: string }[]>(() => {
+    try {
+      const stored = historyKey ? JSON.parse(sessionStorage.getItem(historyKey) || '[]') : [];
+      return Array.isArray(stored) ? stored.filter(m => m && typeof m.text === 'string') : [];
+    } catch { return []; }
+  });
   const [input, setInput] = useState('');
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   const recognitionRef = useRef<SpeechRecognition | null>(null);
   const [listening, setListening] = useState(false);
+  const [voiceNotice, setVoiceNotice] = useState('');
 
   const { t, language } = useTranslation();
   const [typingText, setTypingText] = useState('');
@@ -130,61 +144,12 @@ downloadAnalysis: 'Download Analysis',
     return () => { mounted = false; };
   }, [language, t]);
 
- // Generate unique document hash once per analysis
-const docHash = analysis?.fullText ? btoa(analysis.fullText.slice(0, 200)) : null;
-
-// Load saved chat messages on document load
-const loadChatMessages = () => {
-  if (!docHash) return;
-
-  const key = `chatMessages:${docHash}`;
-  const saved = sessionStorage.getItem(key);
-
-  try {
-    const parsed = saved ? JSON.parse(saved) : [];
-    if (Array.isArray(parsed)) {
-      // console.log('✅ Loaded chat messages from sessionStorage:', key);
-      setMessages(parsed);
-    } else {
-      console.warn('⚠️ Stored chat is not an array, resetting...');
-      setMessages([]);
+  useEffect(() => {
+    if (historyKey) {
+      try { sessionStorage.setItem(historyKey, JSON.stringify(messages)); }
+      catch { /* The review remains available when browser storage is full. */ }
     }
-  } catch (err) {
-    // console.error('❌ Failed to parse chat messages:', err);
-    setMessages([]);
-  }
-
-  setInput('');
-  setTypingText('');
-};
-
-useEffect(() => {
-  loadChatMessages();
-}, [analysis]); // this ensures it runs when a new document is loaded
-
-
-// Save chat messages whenever they change
-const hasLoadedRef = useRef(false);
-
-useEffect(() => {
-  if (!docHash) return;
-
-  if (!hasLoadedRef.current) {
-    hasLoadedRef.current = true;
-    return; // skip first run, only save after actual user interaction
-  }
-
-  const key = `chatMessages:${docHash}`;
-  try {
-    const data = JSON.stringify(messages);
-    sessionStorage.setItem(key, data);
-    // console.log('✅ Chat saved:', key);
-  } catch (err) {
-    // console.error('❌ Failed to save chat messages:', err);
-  }
-}, [messages, docHash]);
-
-
+  }, [historyKey, messages]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -194,27 +159,25 @@ useEffect(() => {
     if (!('webkitSpeechRecognition' in window || 'SpeechRecognition' in window)) return;
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     const recognition: SpeechRecognition = new SpeechRecognition();
-    recognition.lang = language;
+    recognition.lang = speechLocale(language);
     recognition.interimResults = false;
     recognition.maxAlternatives = 1;
 
     recognition.onstart = () => setListening(true);
     recognition.onend = () => setListening(false);
-    recognition.onerror = () => setListening(false);
+    recognition.onerror = (event: { error: string }) => {
+      setListening(false);
+      if (event.error !== 'aborted') setVoiceNotice(speechInputError(event.error));
+    };
     recognition.onresult = (event: SpeechRecognitionEvent) => {
       const transcript = event.results[0][0].transcript;
       setInput(transcript);
-      setTimeout(() => handleSend(transcript), 1);
+      void handleSend(transcript);
     };
 
     recognitionRef.current = recognition;
-  }, [language]);
-
-  const speakText = (text: string) => {
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = language;
-    speechSynthesis.speak(utterance);
-  };
+    return () => { recognition.onresult = null; recognition.onerror = null; recognition.abort(); recognitionRef.current = null; };
+  }, [language, analysis]);
 
   const handleSend = async (overrideInput?: string) => {
     const query = (overrideInput ?? input).trim();
@@ -247,7 +210,7 @@ useEffect(() => {
           clearInterval(interval);
           setMessages((prev) => [
             ...prev,
-            { role: 'bot', text: reply, timestamp: new Date().toLocaleTimeString() },
+            { role: 'bot', text: reply, language, timestamp: new Date().toLocaleTimeString() },
           ]);
           setTypingText('');
         }
@@ -288,7 +251,7 @@ ${analysis.suggestions.join('\n\n')}
 };
 
 const handleClearChat = () => {
-  sessionStorage.removeItem('chatMessages');
+  if (historyKey) sessionStorage.removeItem(historyKey);
   setMessages([]);
   setTypingText('');
 };
@@ -367,7 +330,7 @@ return (
                         <span>{msg.timestamp}</span>
                         {msg.role === 'bot' && (
   <div className="ml-2 transition-opacity duration-200 group-hover:opacity-100 opacity-0">
-    <VoicePlayer text={msg.text} index={i} language={language}   />
+    <VoicePlayer text={msg.text} index={i} language={msg.language || language}   />
   </div>
 )}
 
@@ -389,6 +352,7 @@ return (
               <div ref={chatEndRef} />
             </motion.div>
 
+            {voiceNotice && <p role="status" className="text-sm text-amber-800">{voiceNotice}</p>}
             <div className="flex items-center gap-2">
               <input
                 value={input}
@@ -398,7 +362,13 @@ return (
                 className="flex-1 px-4 py-2 text-sm border border-gray-300 rounded-xl focus:outline-none focus:ring focus:ring-blue-500"
               />
               <button
-                onClick={() => recognitionRef.current?.start()}
+                onClick={() => {
+                  setVoiceNotice('');
+                  if (!recognitionRef.current) { setVoiceNotice(speechInputError()); return; }
+                  try { if (listening) recognitionRef.current.stop(); else recognitionRef.current.start(); }
+                  catch { setVoiceNotice(speechInputError()); }
+                }}
+                aria-label={listening ? 'Stop recording' : 'Ask by voice'}
                 type="button"
                 className={`p-2 rounded-full border transition-all duration-200 ${
                   listening

@@ -4,23 +4,22 @@
 
 ## 1. Reproduce the judge’s startup path
 
-- [x] Production frontend built and rendered in Chromium without a Firebase account, provider keys or a project `.env`.
-- [x] The real Express entry point served the compiled homepage, JS, CSS and `/health`. Key-dependent API routes returned configuration feedback with credentials absent.
-- [x] The Docker CLI validated the root `docker-compose.yml`. Compose maps host port **3080** to the application. Environment templates document browser settings and private server settings. [Setup guide](README.md#run-with-docker) · [Root environment template](.env.example)
-- [ ] **Run a clean Linux container build and startup.** The Windows verification machine requires a restart to activate WSL 2. After restarting, open Docker Desktop, wait for its Linux engine, and run the commands below from a new directory. Leave `.env` absent. In a second terminal, run `docker compose ps` in the clone. Confirm a healthy service, a rendered homepage at `http://localhost:3080`, and HTTP 200 at `http://localhost:3080/health`.
+- [x] Guest startup and data storage use one server and a local volume. Optional Firebase, MySQL, AWS, Google speech and Places credentials are unnecessary for the sample workflows.
+- [x] The repeatable guest test opens the bundled Constitution, uploads the actual sample rental PDF, retrieves its 30-day notice clause, and downloads a completed practice PDF with the two entered answers.
+- [x] Separate keyless checks exercised PNG and JPEG forms, two-page PDF placement and Hindi form text. The templates and Docker Compose configuration validate with the optional credentials empty.
+- [ ] Confirm a clean Linux container build and startup on a machine with a working Docker engine. From a fresh clone run the commands below. Check the homepage and `/health` at http://localhost:3080, then use the sample lease and form. Stop and start Compose and reopen the filled form link.
 
 ```sh
 git clone https://github.com/Immortal-CyberGuy/LEGALETU.git
 cd LEGALETU
-docker compose up
+docker compose up --build
 ```
 
-## 2. Close the remaining code and demo gaps
+## 2. Prepare the demo
 
-- [x] Mock provider tests passed for the default model, an environment override, text extraction and vision model selection.
-- [ ] **Verify the provider-backed paths.** Set `GEMINI_API_KEY` privately and choose a model available to the team’s API project using `GEMINI_MODEL`. Check one text answer, one document question and one form image. Check translation and spoken playback with `GOOGLE_API_KEY` if they appear in the demo. Resolve any failures before recording. Use fictional documents.
-- [ ] **Demonstrate real voice input.** Configure the demo account’s Firebase sign-in. In a microphone-enabled browser, open a sample rental agreement, ask aloud in Hindi or Hinglish how much notice it requires, and check the answer against the original clause. Use the playback control to hear it. Record the actual interaction on the version linked in the submission.
-- [ ] **Choose which voice promises to demonstrate.** Today the tools open on separate screens. Document chat submits the current question and document text. Spoken playback takes a tap. Constitution search accepts an article number or terms in the English source. Continuous voice navigation between tools, remembered document follow-ups, automatic reply playback and natural Hindi topic routing need implementation and testing if included in the pitch.
+- [ ] Record a real microphone interaction in the browser and listen to the result on the device that will be filmed. For example, open the sample lease and ask about the notice period. Confirm that recognition heard the question accurately and compare the answer to the original PDF.
+- [ ] For a generated Hindi explanation, check live provider quota and `GEMINI_API_KEY` before recording. Keyless mode retrieves original passages and labels them. Use the app in guest mode for the demo.
+- [ ] Confirm in the signed-in event dashboard that the team can submit LegalSetu for its entry if the Round 1 activities were submitted as Talim Saathi.
 - [ ] **Document original hackathon work.** LegalSetu was already public in July 2025. Identify the event-period work the entrants personally designed, wrote and tested. Keep dated evidence and identify reused code. The organizer asks for entrants’ own code during the event and gives roughly 300 lines as guidance. The team still needs to substantiate its contribution and add original work if necessary. [Original project](https://github.com/Immortal-CyberGuy/legalsetu/commit/fbe931b) · [Build rules](https://hackos.scaler.com/wispr/dashboard.html)
 
 ## 3. Prepare and submit the required items

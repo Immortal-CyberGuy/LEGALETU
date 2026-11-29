@@ -1,180 +1,66 @@
-// server/src/services/formFieldService.js
-const fs = require('fs').promises;
-const path = require('path');
-const Tesseract = require('tesseract.js');
+const path = require('node:path');
 const sharp = require('sharp');
+const { createWorker, PSM } = require('tesseract.js');
+const { PDFTextField, PDFCheckBox, PDFRadioGroup, PDFDropdown, PDFOptionList } = require('pdf-lib');
+const { detectWithVision } = require('./aiVisionService');
 
-class FormFieldService {
-  async detectFormFields(filePath, targetLanguage = 'en') {
-    try {
-      const fileExtension = path.extname(filePath).toLowerCase();
-      
-      if (fileExtension === '.pdf') {
-        // Convert PDF to image first
-        const { outputPath, height: imageHeight, width: imageWidth } = await this.convertPdfToImage(filePath);
-        const formFields = await this.detectFieldsFromImage(outputPath, imageHeight, imageWidth);
-        
-        if (targetLanguage !== 'en') {
-          return { 
-            formFields: await this.translateFieldLabels(formFields, targetLanguage), 
-            imageHeight, 
-            imageWidth 
-          };
-        }
-        
-        return { formFields, imageHeight, imageWidth };
-      } else if (['.jpg', '.jpeg', '.png'].includes(fileExtension)) {
-        const metadata = await sharp(filePath).metadata();
-        const formFields = await this.detectFieldsFromImage(filePath, metadata.height, metadata.width);
-        return { formFields, imageHeight: metadata.height, imageWidth: metadata.width };
-      }
-    } catch (error) {
-      console.error('Form field detection error:', error);
-      throw error;
+function nativeFields(pdf) {
+  const fields = [];
+  for (const field of pdf.getForm().getFields()) {
+    if (field.isReadOnly()) continue;
+    const name = field.getName();
+    const label = name.split('.').pop().replace(/[_-]+/g, ' ') || name;
+    const base = { id: 'native-' + fields.length, name, label, required: field.isRequired() };
+    if (field instanceof PDFTextField) {
+      fields.push({ ...base, type: 'text', value: field.getText() || '', maxLength: field.getMaxLength(), multiline: field.isMultiline() });
+    } else if (field instanceof PDFCheckBox) {
+      fields.push({ ...base, type: 'checkbox', value: field.isChecked() ? 'yes' : '' });
+    } else if (field instanceof PDFRadioGroup || field instanceof PDFDropdown || field instanceof PDFOptionList) {
+      const selected = field.getSelected();
+      const multiple = typeof field.isMultiselect === 'function' && field.isMultiselect();
+      fields.push({ ...base, type: 'select', options: field.getOptions(), multiple,
+        value: multiple ? (selected || []) : (Array.isArray(selected) ? selected[0] || '' : selected || '') });
     }
   }
+  return fields;
+}
 
-  async detectFieldsFromImage(imagePath, imageHeight, imageWidth) {
-    try {
-      // Use OCR to detect text and positions
-      const { data } = await Tesseract.recognize(imagePath, 'eng', {
-        logger: m => console.log(m)
-      });
-      
-      // Find underscore sequences and their positions
-      const formFields = [];
-      let fieldCount = 0;
-      
-      // Process each line and word to find underscores
-      data.lines.forEach((line, lineIndex) => {
-        line.words.forEach((word, wordIndex) => {
-          // Look for underscore patterns
-          if (word.text.match(/_{2,}/)) {
-            // Find the label (previous words in the same line)
-            let label = '';
-            for (let i = wordIndex - 1; i >= 0; i--) {
-              const prevWord = line.words[i];
-              if (prevWord.text.match(/^(is|are|was|were)$/i)) {
-                // Stop at common connecting words
-                break;
-              }
-              label = prevWord.text + ' ' + label;
-            }
-            
-            label = label.trim() || `Field ${fieldCount + 1}`;
-            fieldCount++;
-            
-            // Use the bounding box of the underscore word
-            const bbox = word.bbox;
-            
-            formFields.push({
-              id: `field_${fieldCount}`,
-              label: this.cleanLabel(label),
-              type: this.determineFieldType(label),
-              rect: [bbox.x0, bbox.y0, bbox.x1, bbox.y1], // Image coordinates
-              value: '',
-              required: false,
-              page: 0
-            });
-          }
-        });
-      });
-      
-      // If no underscores found, look for colon patterns
-      if (formFields.length === 0) {
-        formFields.push(...this.detectColonFields(data));
-      }
-      
-      return formFields;
-    } catch (error) {
-      console.error('OCR detection error:', error);
-      return this.getFallbackFields();
+async function detectWithOCR(buffer) {
+  const { width, height } = await sharp(buffer).metadata();
+  const worker = await createWorker('eng', 1, { langPath: path.join(__dirname, '../..'), gzip: false, cacheMethod: 'none' });
+  try {
+    await worker.setParameters({ tessedit_pageseg_mode: PSM.SPARSE_TEXT });
+    const { data } = await worker.recognize(buffer);
+    const rows = [];
+    for (const line of data.lines || []) {
+      const label = line.text.trim().match(/^(.{1,100}?)(?::\s*[_\-. ]*|\s+_{2,})$/);
+      if (!label) continue;
+      const words = line.words.filter(word => !/^[_\-.]+$/.test(word.text));
+      const last = words.at(-1);
+      if (!last) continue;
+      const left = Math.min(1, (last.bbox.x1 + 4) / width);
+      const top = Math.max(0, (line.bbox.y0 - 3) / height);
+      const bottom = Math.min(1, Math.max(top + .018, (line.bbox.y1 + 3) / height));
+      if (left >= .95) continue;
+      rows.push({ label: label[1].trim(), rect: [left, top, Math.min(.99, left + .36), bottom] });
     }
-  }
-
-  detectColonFields(ocrData) {
-    const fields = [];
-    let fieldCount = 0;
-    
-    ocrData.lines.forEach((line) => {
-      const lineText = line.words.map(w => w.text).join(' ');
-      
-      // Look for patterns like "Name:" or "Age:"
-      const colonMatch = lineText.match(/^(.+?):\s*$/);
-      if (colonMatch) {
-        const label = colonMatch[1].trim();
-        const lastWord = line.words[line.words.length - 1];
-        
-        fieldCount++;
-        fields.push({
-          id: `field_${fieldCount}`,
-          label: this.cleanLabel(label),
-          type: this.determineFieldType(label),
-          rect: [
-            lastWord.bbox.x1 + 10, // Start after the colon
-            lastWord.bbox.y0,
-            lastWord.bbox.x1 + 200, // Assume 200px width
-            lastWord.bbox.y1
-          ],
-          value: '',
-          required: false,
-          page: 0
-        });
-      }
-    });
-    
-    return fields;
-  }
-
-  cleanLabel(label) {
-    return label
-      .replace(/^(my|the|a|an)\s+/i, '')
-      .replace(/\s+(is|are|was|were)\s*$/i, '')
-      .replace(/[\.\:\,]+$/, '')
-      .trim();
-  }
-
-  determineFieldType(fieldName) {
-    const name = fieldName.toLowerCase();
-    if (name.includes('email')) return 'email';
-    if (name.includes('phone') || name.includes('mobile')) return 'tel';
-    if (name.includes('date') || name.includes('birth')) return 'date';
-    if (name.includes('age') || name.includes('number')) return 'number';
-    return 'text';
-  }
-
-  getFallbackFields() {
-    return [
-      {
-        id: 'field_1',
-        label: 'Name',
-        type: 'text',
-        rect: [150, 400, 350, 430], // Approximate positions
-        value: '',
-        required: true,
-        page: 0
-      },
-      {
-        id: 'field_2',
-        label: 'Age',
-        type: 'number',
-        rect: [400, 400, 450, 430],
-        value: '',
-        required: false,
-        page: 0
-      }
-    ];
-  }
-
-  async convertPdfToImage(pdfPath) {
-    const { convertPdfToImage } = require('../utils/pdfToImage');
-    return await convertPdfToImage(pdfPath);
-  }
-
-  async translateFieldLabels(formFields, targetLanguage) {
-    // Implementation for translation
-    return formFields;
+    return rows;
+  } finally {
+    await worker.terminate();
   }
 }
 
-module.exports = new FormFieldService();
+async function detectFlatFields(buffer, page, language) {
+  let rows = [];
+  if (process.env.GEMINI_API_KEY) {
+    try { rows = await detectWithVision(buffer, language); }
+    catch { /* The local recognizer can still read printed English labels. */ }
+  }
+  if (!rows.length) {
+    try { rows = await detectWithOCR(buffer); }
+    catch { /* The preview also accepts fields placed directly by the user. */ }
+  }
+  return rows.slice(0, 150).map((row, index) => ({ ...row, page, type: 'text', id: 'overlay-' + page + '-' + index, value: '' }));
+}
+
+module.exports = { nativeFields, detectFlatFields };

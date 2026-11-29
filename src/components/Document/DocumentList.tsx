@@ -23,12 +23,13 @@ interface Doc {
   uploadDate: Date;
   status: 'analyzing' | 'completed' | 'error';
   analysis?: AnalysisResult;
+  error?: string;
 }
 
 interface Props {
   documents: Doc[];
   onDelete: (id: string) => void;
-  onViewAnalysis: (analysisId: string) => void;
+  onViewAnalysis: (id: string) => void;
   uploadedDocsLabel: string;
   noDocsLabel: string;
 }
@@ -89,7 +90,7 @@ const DocumentList: React.FC<Props> = ({
               <div className="flex items-center gap-3">
                 {doc.status === 'completed' && doc.analysisId && (
                   <button
-                    onClick={() => onViewAnalysis(doc.analysisId!)}
+                    onClick={() => onViewAnalysis(doc.id)}
                     title="View Analysis"
                     className="text-blue-600 hover:text-blue-700 transition"
                   >
@@ -116,7 +117,7 @@ const DocumentList: React.FC<Props> = ({
                 </p>
               )}
               {doc.status === 'error' && (
-                <p className="text-sm text-red-600">⚠️ Error during analysis.</p>
+                <p className="text-sm text-red-600">{doc.error || 'Error during analysis.'}</p>
               )}
             </div>
           </motion.div>

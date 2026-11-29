@@ -1,111 +1,76 @@
-import { API_BASE_URL } from '../services/api';
 import React, { useEffect, useRef, useState } from 'react';
 import { useTTS } from '../contexts/ttsContext';
 
-
-interface VoicePlayerProps {
-  text: string;
-  language?: string;
-  index?: number;
-}
-
+interface VoicePlayerProps { text: string; language?: string; index?: number; }
+let stopActive: (() => void) | undefined;
 
 const VoicePlayer: React.FC<VoicePlayerProps> = ({ text, language = 'en' }) => {
   const { ttsEnabled } = useTTS();
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [isFetchingAudio, setIsFetchingAudio] = useState(false); // separate loading flag
+  const [playing, setPlaying] = useState(false);
+  const [notice, setNotice] = useState('');
+  const stopRef = useRef<(() => void) | undefined>();
+  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
 
   useEffect(() => {
-    return () => {
-      if (audioRef.current) {
-        audioRef.current.pause();
-        audioRef.current.currentTime = 0;
-        audioRef.current = null;
-      }
+    window.speechSynthesis?.getVoices(); // Some browsers populate the list after the first request.
+    return () => { stopRef.current?.(); };
+  }, [language, ttsEnabled]);
+
+  function play() {
+    stopActive?.();
+    setNotice('');
+    if (!ttsEnabled || !text.trim()) return;
+    if (!('speechSynthesis' in window) || !('SpeechSynthesisUtterance' in window)) {
+      setNotice('Voice playback is unavailable in this browser.');
+      return;
+    }
+    const synth = window.speechSynthesis;
+    const locale = language.includes('-') ? language : language + '-IN';
+    const base = locale.split('-')[0].toLowerCase();
+    const voices = synth.getVoices();
+    const selected = voices.find(v => v.lang.replace(/_/g, '-').toLowerCase() === locale.toLowerCase()) ||
+      voices.find(v => v.lang.split(/[-_]/)[0].toLowerCase() === base);
+    if (voices.length && !selected) {
+      setNotice('Add a ' + locale + ' speech voice on this device to listen.');
+      return;
+    }
+    const chunks = text.match(/.{1,160}(?:[.!?।]\s*|\s+|$)|.{1,160}/gs) || [text];
+    let active = true;
+    const stop = () => {
+      active = false;
+      stopRef.current = undefined;
+      stopActive = undefined;
+      utteranceRef.current = null;
+      synth.cancel();
+      setPlaying(false);
     };
-  }, []);
-
-  const handlePlay = async () => {
-    if (!ttsEnabled || !text?.trim() || isFetchingAudio) return;
-
-    setIsFetchingAudio(true);
-
-    try {
-      // Stop any existing playback
-      if (audioRef.current) {
-        audioRef.current.pause();
-        audioRef.current.currentTime = 0;
-        audioRef.current = null;
-      }
-
-      const res = await fetch(`${API_BASE_URL}/api/tts`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, language }),
-      });
-
-      const data = await res.json();
-      if (!data.audioUrl) throw new Error('TTS audio failed');
-
-      const audioUrl = `${API_BASE_URL}${data.audioUrl}`;
-      const audio = new Audio(audioUrl);
-      audioRef.current = audio;
-
-      audio.play().then(() => {
-        setIsPlaying(true);
-        setIsFetchingAudio(false);
-      }).catch((err) => {
-        // console.error('🔈 Playback error:', err);
-        setIsPlaying(false);
-        setIsFetchingAudio(false);
-      });
-
-      audio.onended = () => {
-        setIsPlaying(false);
-        audioRef.current = null;
+    stopRef.current = stop;
+    stopActive = stop;
+    setPlaying(true);
+    function speak(index: number) {
+      if (!active) return;
+      if (index === chunks.length) { stop(); return; }
+      const utterance = new SpeechSynthesisUtterance(chunks[index]);
+      utteranceRef.current = utterance;
+      utterance.lang = locale;
+      if (selected) utterance.voice = selected;
+      utterance.onend = () => speak(index + 1);
+      utterance.onerror = () => {
+        if (!active) return;
+        stop();
+        setNotice('Voice playback could not start. Check the speech voices installed for ' + locale + '.');
       };
-
-      audio.onerror = (e) => {
-        // console.error('🎵 Audio failed to load/play:', e);
-        setIsPlaying(false);
-        setIsFetchingAudio(false);
-        audioRef.current = null;
-      };
-    } catch (err) {
-      // console.error('❌ TTS Error:', err);
-      setIsPlaying(false);
-      setIsFetchingAudio(false);
+      synth.speak(utterance);
     }
-  };
+    speak(0);
+  }
 
-  const handleStop = () => {
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current.currentTime = 0;
-      audioRef.current = null;
-      setIsPlaying(false);
-    }
-  };
-
-  const isButtonDisabled = isFetchingAudio && !isPlaying;
-
-  return (
-    <button
-      onClick={isPlaying ? handleStop : handlePlay}
-      title={isPlaying ? 'Stop voice playback' : 'Play voice'}
-      disabled={isButtonDisabled}
-      className={`p-1 rounded-full transition-colors duration-200 ${
-        isPlaying
-          ? 'text-blue-600 hover:text-blue-700'
-          : isButtonDisabled
-            ? 'text-gray-300 cursor-not-allowed'
-            : 'text-gray-400 hover:text-gray-600'
-      }`}
-    >
-      {isFetchingAudio && !isPlaying ? '⏳' : isPlaying ? '⏹️' : '🔊'}
-    </button>
-  );
+  return <span className="inline-flex flex-wrap items-center gap-1">
+    <button type="button" disabled={!ttsEnabled || !text.trim()} aria-label={playing ? 'Stop voice playback' : 'Play voice'}
+      title={playing ? 'Stop voice playback' : 'Play voice'} className="rounded-full p-1 text-gray-600 hover:text-blue-700"
+      onClick={playing ? () => stopRef.current?.() : play}>{playing ? '⏹' : '🔊'}</button>
+    {notice && <span role="status" className="rounded bg-white px-1 text-xs text-gray-700">{notice}</span>}
+  </span>;
 };
 
 export default VoicePlayer;

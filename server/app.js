@@ -4,7 +4,6 @@ const cors = require('cors');
 const path = require('path');
 const fs = require('fs');
 const { requireConfig } = require('./src/middleware/requireConfig');
-const { isDatabaseConfigured } = require('./src/config/database');
 const analyzeRoutes = require('./analyze');
 const translationRoutes = require('./index');
 const formsRoutes = require('./src/routes/forms');
@@ -20,7 +19,7 @@ app.use(cors({
   allowedHeaders: ['Content-Type', 'Authorization']
 }));
 
-const uploadDirs = ['uploads', 'uploads/users', 'uploads/forms', 'uploads/filled', 'uploads/audio'];
+const uploadDirs = ['uploads', 'uploads/forms', 'uploads/filled', 'uploads/audio'];
 for (const dir of uploadDirs) fs.mkdirSync(dir, { recursive: true });
 
 app.use('/uploads/audio', express.static(path.resolve('uploads/audio')));
@@ -37,14 +36,15 @@ app.get('/health', (req, res) => {
     timestamp: new Date().toISOString(),
     uptime: process.uptime(),
     services: {
-      database: isDatabaseConfigured() ? 'configured' : 'not configured',
-      s3: process.env.AWS_S3_BUCKET_NAME && process.env.AWS_REGION ? 'configured' : 'not configured',
+      storage: 'local',
+      places: process.env.LAWYER_API_KEY ? 'configured' : 'not configured',
       gemini: process.env.GEMINI_API_KEY ? 'configured' : 'not configured'
     }
   });
 });
 
-const dist = path.join(__dirname, 'dist');
+const dist = [path.join(__dirname, 'dist'), path.join(__dirname, '../dist')]
+  .find(dir => fs.existsSync(path.join(dir, 'index.html'))) || path.join(__dirname, 'dist');
 const index = path.join(dist, 'index.html');
 if (fs.existsSync(index)) {
   app.use(express.static(dist));

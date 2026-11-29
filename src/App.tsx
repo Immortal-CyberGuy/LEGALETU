@@ -29,6 +29,8 @@ const App: React.FC = () => {
     uid: string;
   } | null>(null);
 
+  const owner = user?.uid || 'guest';
+
   // UI state for navigation and modals
   const [activeSection, setActiveSection] = useState('home');
   const [showLogin, setShowLogin] = useState(false);
@@ -53,22 +55,9 @@ const App: React.FC = () => {
   }, []);
   
 
-  // Centralized auth check
-  const requireAuth = (callback: () => void) => {
-    if (!user) {
-      setShowLogin(true);
-    } else {
-      callback();
-    }
-  };
-
-  // Section change handler
   const handleSectionChange = (section: string) => {
-    if (section === 'home') {
-      setActiveSection('home');
-    } else {
-      requireAuth(() => setActiveSection(section));
-    }
+    setActiveSection(section);
+    window.scrollTo(0, 0);
   };
 
   // Modal handlers
@@ -105,7 +94,7 @@ const App: React.FC = () => {
           <Header
             activeSection={activeSection}
             setActiveSection={handleSectionChange}
-            onGetStarted={() => requireAuth(() => setActiveSection('chat'))}
+            onSignIn={auth ? () => setShowLogin(true) : undefined}
             user={user} 
             onLogout={handleLogout}
           />
@@ -114,12 +103,12 @@ const App: React.FC = () => {
           <main className="flex-1 mt-16">
             {activeSection === 'home' && (
               <>
-                <Hero setActiveSection={handleSectionChange} onGetStarted={() => requireAuth(() => setActiveSection('chat'))} />
-                <Features onGetStarted={()=> setActiveSection('documents')} />
+                <Hero setActiveSection={handleSectionChange} />
+                <Features setActiveSection={handleSectionChange} />
               </>
             )}
-            {activeSection === 'chat' && <ChatInterface />}
-            {activeSection === 'documents' && <DocumentUpload />}
+            {activeSection === 'chat' && <ChatInterface key={owner} owner={owner} />}
+            {activeSection === 'documents' && <DocumentUpload key={owner} owner={owner} />}
             {activeSection === 'forms' && <FormFilling />}
             {activeSection === 'about_us' && <AboutUs />}
             {activeSection === 'cases' && <CaseLaws />}
@@ -127,7 +116,7 @@ const App: React.FC = () => {
             {activeSection === 'easter' && <EasterEgg />}
           </main>
 
-          <Footer setActiveSection={setActiveSection} />
+          <Footer setActiveSection={handleSectionChange} />
 
 
           {/* Auth Modals */}
@@ -135,14 +124,14 @@ const App: React.FC = () => {
             <Login
               onSwitchToSignup={handleSwitchToSignup}
               onClose={handleCloseAuth}
-              onLogin={() => setActiveSection('home')}
+              onLogin={handleCloseAuth}
             />
           )}
           {showSignup && (
             <Signup
               onSwitchToLogin={handleSwitchToLogin}
               onClose={handleCloseAuth}
-              onSignup={() => setActiveSection('home')}
+              onSignup={handleCloseAuth}
             />
           )}
         </div>

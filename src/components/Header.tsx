@@ -1,5 +1,5 @@
 import React, { useRef, useEffect, useState } from 'react';
-import { Scale, Menu, X, Sparkles, ChevronDown, Globe, UserCircle } from 'lucide-react';
+import { Scale, Menu, X, ChevronDown, Globe, UserCircle } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useTranslation } from '../contexts/TranslationContext'; 
 import LocalizedText from './LocalizedText';
@@ -23,7 +23,7 @@ const languages = [
 interface HeaderProps {
   activeSection: string;
   setActiveSection: (section: string) => void;
-  onGetStarted?: () => void;
+  onSignIn?: () => void;
   user?: {
     email: string | null;
     displayName: string | null;
@@ -36,7 +36,7 @@ interface HeaderProps {
 const Header: React.FC<HeaderProps> = ({
   activeSection,
   setActiveSection,
-  onGetStarted,
+  onSignIn,
   user,
   onLogout
 }) => {
@@ -64,12 +64,12 @@ const Header: React.FC<HeaderProps> = ({
 
   const navigation = [
     { name: 'Home', id: 'home' },
-    { name: 'Neeti', id: 'chat' },
+    { name: 'Legal Chat', id: 'chat' },
     { name: 'Document Analysis', id: 'documents' },
     { name: 'Constitution', id: 'cases' }, 
     { name: 'Form Assistant', id: 'forms' },
     { name: 'About Us', id: 'about_us' },
-    // { name: 'Advocate', id: 'advocate' }
+    { name: 'Find an Advocate', id: 'advocate' }
   ];
 
   const getUserLabel = () =>
@@ -140,7 +140,7 @@ const Header: React.FC<HeaderProps> = ({
       </motion.div>
 
       {/* Desktop Nav */}
-      <nav className="hidden navcut:flex items-center space-x-2">
+      <nav className="hidden xl:flex items-center space-x-2">
         {navigation.map((item, index) => (
           <motion.button
             key={item.id}
@@ -171,6 +171,8 @@ const Header: React.FC<HeaderProps> = ({
         {/* Language Dropdown */}
         <div className="relative" ref={dropdownRef}>
           <button
+            aria-label="Select language"
+            aria-expanded={isLanguageOpen}
             onClick={() => setIsLanguageOpen((open) => !open)}
             className="flex items-center px-3 py-2 text-gray-600 hover:text-blue-600 rounded-xl transition-colors font-medium"
           >
@@ -181,7 +183,7 @@ const Header: React.FC<HeaderProps> = ({
             <ChevronDown className="ml-1 w-4 h-4" />
           </button>
           {isLanguageOpen && (
-            <div className="absolute right-0 mt-2 w-48 bg-white shadow-lg rounded-xl z-10">
+            <div className="absolute right-0 mt-2 w-48 max-h-[75vh] overflow-y-auto bg-white shadow-lg rounded-xl z-10">
               {languages.map((lang) => (
                 <button
                   key={lang.code}
@@ -235,21 +237,23 @@ const Header: React.FC<HeaderProps> = ({
             )}
           </div>
         ) : (
-          onGetStarted && (
+          onSignIn && (
             <motion.button
               whileHover={{ scale: 1.05 }}
               whileTap={{ scale: 0.95 }}
-              onClick={onGetStarted}
+              onClick={onSignIn}
               className="hidden sm:inline-block ml-2 bg-gradient-to-r from-blue-600 to-purple-700 text-white px-5 py-2.5 rounded-xl font-semibold shadow-lg hover:shadow-xl transition-all duration-300"
             >
-              <LocalizedText text="Get Started" />
+              <LocalizedText text="Sign in" />
             </motion.button>
           )
         )}
 
         {/* Mobile Toggle */}
         <button
-          className="navcut:hidden text-gray-600 hover:text-blue-600 p-2 rounded-xl hover:bg-gray-50 transition-colors"
+          className="xl:hidden text-gray-600 hover:text-blue-600 p-2 rounded-xl hover:bg-gray-50 transition-colors"
+          aria-label="Navigation menu"
+          aria-expanded={mobileMenuOpen}
           onClick={() => setMobileMenuOpen((open) => !open)}
         >
           {mobileMenuOpen ? <X /> : <Menu />}
@@ -262,7 +266,7 @@ const Header: React.FC<HeaderProps> = ({
       <motion.div
         initial={{ opacity: 0, height: 0 }}
         animate={{ opacity: 1, height: 'auto' }}
-        className="md:hidden border-t border-gray-200/50 bg-white/95 backdrop-blur-lg rounded-b-2xl px-4 pt-2 pb-4 space-y-3"
+        className="xl:hidden max-h-[80vh] overflow-y-auto border-t border-gray-200/50 bg-white/95 backdrop-blur-lg rounded-b-2xl px-4 pt-2 pb-4 space-y-3"
       >
         {navigation.map((item) => (
           <button
@@ -316,12 +320,12 @@ const Header: React.FC<HeaderProps> = ({
             </button>
           </div>
         ) : (
-          onGetStarted && (
+          onSignIn && (
             <button
-              onClick={onGetStarted}
+              onClick={() => { setMobileMenuOpen(false); onSignIn(); }}
               className="w-full mt-4 px-4 py-2 bg-blue-600 text-white rounded-xl font-medium hover:bg-blue-700 transition-colors"
             >
-              <LocalizedText text="Get Started" />
+              <LocalizedText text="Sign in" />
             </button>
           )
         )}
