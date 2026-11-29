@@ -50,7 +50,8 @@ async function readPDF(filePath, language) {
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
     pages = [];
-    await pdfParse(await fs.readFile(filePath), {
+    // The bundled PDF.js expects Uint8Array.slice() to copy; Buffer.slice() returns a view.
+    await pdfParse(Uint8Array.from(await fs.readFile(filePath)), {
       version: 'v2.0.550',
       pagerender: async page => {
         const content = await page.getTextContent();
