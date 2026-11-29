@@ -5,11 +5,13 @@ import Features from './components/Features.tsx';
 import ChatInterface from './components/ChatInterface';
 import DocumentUpload from './components/DocumentUpload';
 import FormFilling from './components/FormFilling/FormFilling';
+import AdvoTalk from './components/AdvoTalk';
+import AdvoTalkRegistration from './components/AdvoTalkRegistration';
+import AdvoTalkPortal from './components/AdvoTalkPortal';
 import Footer from './components/Footer';
 import Login from './components/Login';
 import Signup from './components/Signup';
 import AboutUs from './components/AboutUs.tsx';
-import Advocate from './components/Advocate.tsx';
 import { TranslationProvider } from './contexts/TranslationContext';
 import { auth } from './firebase';
 import { onAuthStateChanged } from 'firebase/auth';
@@ -110,9 +112,11 @@ const App: React.FC = () => {
             {activeSection === 'chat' && <ChatInterface key={owner} owner={owner} />}
             {activeSection === 'documents' && <DocumentUpload key={owner} owner={owner} />}
             {activeSection === 'forms' && <FormFilling />}
+            {activeSection === 'advocate-chat' && <AdvoTalk key={owner} onNavigate={handleSectionChange} />}
+            {activeSection === 'advocate-registration' && <AdvoTalkRegistration onNavigate={handleSectionChange} />}
+            {activeSection === 'advocate-portal' && <AdvoTalkPortal onNavigate={handleSectionChange} />}
             {activeSection === 'about_us' && <AboutUs />}
             {activeSection === 'cases' && <CaseLaws />}
-            {activeSection === 'advocate' && <Advocate/>}
             {activeSection === 'easter' && <EasterEgg />}
           </main>
 

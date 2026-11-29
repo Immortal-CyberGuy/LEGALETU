@@ -1,13 +1,13 @@
 import React from 'react';
-import { BookOpen, ChevronRight, FileText, MapPin, MessageSquare, PenLine } from 'lucide-react';
+import { BookOpen, ChevronRight, FileText, MessagesSquare, MessageSquare, PenLine } from 'lucide-react';
 import LocalizedText from './LocalizedText';
 
 const features = [
+  { section: 'advocate-chat', title: 'AdvoTalk - Live Consultations', icon: MessagesSquare, description: 'Chat with an advocate about your legal question in a live consultation.' },
   { section: 'chat', title: 'AI Legal Chat', icon: MessageSquare, description: 'Ask Neeti about a legal issue by voice or text and listen to the reply.' },
   { section: 'documents', title: 'Document Analysis', icon: FileText, description: 'Upload a document to read its summary, review clauses and ask follow-up questions.' },
   { section: 'cases', title: 'Constitution Explorer', icon: BookOpen, description: 'Search by topic or article number and read or listen to the text.' },
   { section: 'forms', title: 'Form Assistant', icon: PenLine, description: 'Upload a form, answer its questions and download a completed copy.' },
-  { section: 'advocate', title: 'Find an Advocate', icon: MapPin, description: 'Find legal services in your state or look up advocates in your area.' },
 ];
 
 export default function Features({ setActiveSection }: { setActiveSection: (section: string) => void }) {

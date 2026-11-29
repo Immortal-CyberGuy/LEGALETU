@@ -64,12 +64,12 @@ const Header: React.FC<HeaderProps> = ({
 
   const navigation = [
     { name: 'Home', id: 'home' },
+    { name: 'AdvoTalk', id: 'advocate-chat' },
     { name: 'Legal Chat', id: 'chat' },
     { name: 'Document Analysis', id: 'documents' },
     { name: 'Constitution', id: 'cases' }, 
     { name: 'Form Assistant', id: 'forms' },
     { name: 'About Us', id: 'about_us' },
-    { name: 'Find an Advocate', id: 'advocate' }
   ];
 
   const getUserLabel = () =>
@@ -155,6 +155,7 @@ const Header: React.FC<HeaderProps> = ({
             }`}
           >
             <LocalizedText text={item.name} />
+            {item.id === 'advocate-chat' && <span aria-hidden="true" className="ml-1 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">Live</span>}
             {activeSection === item.id && (
               <motion.div
                 layoutId="activeTab"
@@ -282,6 +283,7 @@ const Header: React.FC<HeaderProps> = ({
             }`}
           >
             <LocalizedText text={item.name} />
+            {item.id === 'advocate-chat' && <span aria-hidden="true" className="ml-1 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">Live</span>}
           </button>
         ))}
 

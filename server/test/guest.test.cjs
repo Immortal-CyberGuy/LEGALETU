@@ -16,7 +16,7 @@ test('a guest can use the bundled sources and take a completed form away without
       await fs.rm(scratch, { recursive: true, force: true });
     }
   });
-  for (const name of ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'LAWYER_API_KEY', 'DB_HOST', 'AWS_S3_BUCKET_NAME']) delete process.env[name];
+  for (const name of ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'DB_HOST', 'AWS_S3_BUCKET_NAME']) delete process.env[name];
   const server = require('../app').listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise(resolve => server.close(resolve)));

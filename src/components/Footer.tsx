@@ -41,6 +41,8 @@ const Footer: React.FC<FooterProps> = ({ setActiveSection }) => {
               <LocalizedText text="Services" />
             </h4>
             <ul className="space-y-2 text-sm text-gray-400">
+              <li><button className="hover:underline" onClick={() => setActiveSection('advocate-chat')}>AdvoTalk</button></li>
+              <li><button className="hover:underline" onClick={() => setActiveSection('advocate-registration')}><LocalizedText text="Join as Advocate" /></button></li>
               <li>
                 <button
                   className="hover:underline  bg-transparent border-none p-0"
@@ -88,9 +90,6 @@ const Footer: React.FC<FooterProps> = ({ setActiveSection }) => {
                 >
                   <LocalizedText text="Constitution Explorer" />
                 </button></li>
-              <li><button className="hover:underline" onClick={() => setActiveSection('advocate')}>
-                <LocalizedText text="Find an Advocate" />
-              </button></li>
             </ul>
           </div>
 

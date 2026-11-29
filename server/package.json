@@ -23,15 +23,16 @@
     "pdf-lib": "^1.17.1",
     "pdf-parse": "^1.1.1",
     "sharp": "^0.34.2",
+    "socket.io": "^4.8.4",
     "tesseract.js": "^5.1.1"
   },
   "devDependencies": {
     "aws-sdk": "^2.1692.0",
-    "multer-s3": "^3.0.1",
-    "mysql2": "^3.14.1",
     "bcryptjs": "^3.0.2",
     "jsonwebtoken": "^9.0.2",
-    "uuid": "^11.1.0",
-    "nodemon": "^3.1.10"
+    "multer-s3": "^3.0.1",
+    "mysql2": "^3.14.1",
+    "nodemon": "^3.1.10",
+    "uuid": "^11.1.0"
   }
 }

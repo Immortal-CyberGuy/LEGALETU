@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { MessageSquare, FileText, Mic, Globe, Scale, Sparkles, ArrowRight, Search } from 'lucide-react';
+import { MessageSquare, FileText, Mic, Globe, Scale, Sparkles, ArrowRight } from 'lucide-react';
 import { motion, useAnimation } from 'framer-motion';
 import LocalizedText from './LocalizedText';
 import { useTranslation } from '../contexts/TranslationContext';
@@ -104,11 +104,11 @@ const Hero: React.FC<HeroProps> = ({ setActiveSection }) => {
               <motion.button
                 whileHover={{ scale: 1.05, y: -2 }}
                 whileTap={{ scale: 0.95 }}
-                onClick={() => document.getElementById('legal-tools')?.scrollIntoView({ behavior: 'smooth' })}
+                onClick={() => setActiveSection('advocate-chat')}
                 className="group bg-white/80 backdrop-blur-sm text-gray-700 px-8 py-4 rounded-2xl font-semibold text-lg border border-gray-200 hover:border-blue-300 shadow-lg hover:shadow-xl transition-all duration-300 flex items-center justify-center"
               >
-                <Search className="mr-2 w-5 h-5" />
-                <LocalizedText text="Explore tools" />
+                <MessageSquare className="mr-2 w-5 h-5" />
+                <LocalizedText text="Talk to Lawyers" />
               </motion.button>
             </div>
 

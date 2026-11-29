@@ -4,11 +4,11 @@
 
 ## 1. Reproduce the judge’s startup path
 
-- [x] Guest startup and data storage use one server and a local volume. Optional Firebase, MySQL, AWS, Google speech and Places credentials are unnecessary for the sample workflows.
+- [x] Guest startup and data storage use one server and a local volume. Optional Firebase, MySQL, AWS and Google speech credentials are unnecessary for the sample workflows.
 - [x] The repeatable guest test opens the bundled Constitution, uploads the actual sample rental PDF, retrieves its 30-day notice clause, and downloads a completed practice PDF with the two entered answers.
 - [x] Separate keyless checks exercised PNG and JPEG forms, two-page PDF placement and Hindi form text. The templates and Docker Compose configuration validate with the optional credentials empty.
 - [x] A fresh Ubuntu runner built and started the Docker image from the public checkout with zero credentials. It checked the homepage and health endpoint, downloaded the sample PDF, uploaded it and retrieved the 30-day clause. [Passing Linux Docker run](https://github.com/Immortal-CyberGuy/LEGALETU/actions/runs/46290771087)
-- [x] A guest Chrome session with Firebase, Gemini and Maps disabled completed the sample-document chat, Hindi Constitution search and legal-aid directory navigation. A live Gemini request separately returned Hindi legal information and a Hindi summary of the sample lease.
+- [x] A guest Chrome session with Firebase and Gemini disabled completed the sample-document chat and Hindi Constitution search. A live Gemini request separately returned Hindi legal information and a Hindi summary of the sample lease.
 
 To reproduce the judge’s startup path, open http://localhost:3080 after these commands:
 
@@ -17,6 +17,12 @@ git clone https://github.com/Immortal-CyberGuy/LEGALETU.git
 cd LEGALETU
 docker compose up --build
 ```
+
+## Restored form and consultation checks
+
+- [x] A credential-free browser test selected and analyzed a real PDF, played its field question, filled it with simulated dictation and typing, and checked both values in the downloadable PDF.
+- [x] Two separate browser sessions registered an advocate, signed into the portal, displayed online presence, exchanged actual Socket.IO messages, showed typing, reopened the saved conversation, and ended the consultation.
+- [ ] For the walkthrough, open the portal in one browser and AdvoTalk in a second profile on the same server. Have a second participant reply. Use fictional form and registration details in a public recording.
 
 ## 2. Prepare the demo
 

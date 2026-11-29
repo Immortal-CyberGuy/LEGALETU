@@ -8,7 +8,9 @@ const analyzeRoutes = require('./analyze');
 const translationRoutes = require('./index');
 const formsRoutes = require('./src/routes/forms');
 const ttsRoute = require('./src/routes/tts');
-const lawyerRoutes = require('./src/routes/lawyerRoutes');
+const advoAuth = require('./src/routes/advoTalkAuth');
+const advoChat = require('./src/routes/advoTalkChat');
+const advoSockets = require('./src/services/advoTalkSocket');
 
 const app = express();
 app.use(express.json({ limit: '50mb' }));
@@ -28,7 +30,9 @@ app.use(ttsRoute);
 app.use('/api', analyzeRoutes);
 app.use('/api', translationRoutes);
 app.use('/api/forms', formsRoutes);
-app.use('/api/lawyers', requireConfig('LAWYER_API_KEY'), lawyerRoutes);
+for (const [path, router] of [['/api/advocate-auth', advoAuth.router], ['/api/advocate-chat', advoChat.router]]) {
+  app.use(path, (req, res, next) => { res.set('Cache-Control', 'private, no-store'); next(); }, router, advoChat.errors);
+}
 
 app.get('/health', (req, res) => {
   res.json({
@@ -37,7 +41,6 @@ app.get('/health', (req, res) => {
     uptime: process.uptime(),
     services: {
       storage: 'local',
-      places: process.env.LAWYER_API_KEY ? 'configured' : 'not configured',
       gemini: process.env.GEMINI_API_KEY ? 'configured' : 'not configured'
     }
   });
@@ -70,6 +73,14 @@ app.use((error, req, res, next) => {
   }
   res.status(500).json({ success: false, error: 'Internal server error' });
 });
+
+// Attach the same real-time transport for native, Docker and embedded test listeners.
+const listen = app.listen.bind(app);
+app.listen = (...args) => {
+  const server = listen(...args);
+  advoSockets.attach(server);
+  return server;
+};
 
 if (require.main === module) {
   const port = process.env.PORT || 4000;

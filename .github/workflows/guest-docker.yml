@@ -28,6 +28,15 @@ jobs:
           jq '{query:"How much notice to vacate?", fullText:.analysis.fullText}' "$RUNNER_TEMP/analysis.json" |
             curl -fsS -H 'Content-Type: application/json' --data-binary @- "$base/api/chat" |
             jq -e '.mode == "local" and (.reply | contains("30 days"))'
+      - name: Exercise both sides of a live consultation
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build --target web -t legalsetu-test-client .
+          docker run --rm --network "container:$(docker compose ps -q legalsetu)" \
+            -e ADVO_TEST_URL=http://127.0.0.1:4000 \
+            -v "$PWD/server/test/advoTalk.test.cjs:/web/advoTalk.test.cjs:ro" \
+            legalsetu-test-client node --test /web/advoTalk.test.cjs
       - name: Show application logs on failure
         if: failure()
         run: docker compose logs --tail=60

@@ -5,6 +5,7 @@ const fs = require('node:fs/promises');
 const { randomUUID } = require('node:crypto');
 const sharp = require('sharp');
 const { PDFDocument, StandardFonts } = require('pdf-lib');
+const { questionsForNativeFields } = require('../services/aiVisionService');
 const { nativeFields, detectFlatFields } = require('../services/formFieldService');
 const { fillForm, inputError } = require('../services/formFillingService');
 const { previewImage } = require('../utils/pdfToImage');
@@ -66,7 +67,9 @@ router.post('/upload', upload.single('form'), async (req, res) => {
     }
     const language = /^[a-z]{2}(?:-[A-Z]{2})?$/.test(req.body.language || '') ? req.body.language : 'en';
     const metadata = { image, pageCount, language, native };
-    const formFields = native.length ? native : await detectFlatFields(await previewImage(job, 0, image), 0, language);
+    const formFields = native.length
+      ? await questionsForNativeFields(native, language)
+      : await detectFlatFields(await previewImage(job, 0, image), 0, language);
     await fs.writeFile(path.join(job, 'info.json'), JSON.stringify(metadata), { mode: 0o600 });
     res.json({ success: true, formId, formFields, pageCount, native: Boolean(native.length), originalName: req.file.originalname });
   } catch (error) {

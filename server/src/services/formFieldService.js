@@ -56,11 +56,12 @@ async function detectFlatFields(buffer, page, language) {
     try { rows = await detectWithVision(buffer, language); }
     catch { /* The local recognizer can still read printed English labels. */ }
   }
+  const source = rows.length ? 'vision' : 'ocr';
   if (!rows.length) {
     try { rows = await detectWithOCR(buffer); }
     catch { /* The preview also accepts fields placed directly by the user. */ }
   }
-  return rows.slice(0, 150).map((row, index) => ({ ...row, page, type: 'text', id: 'overlay-' + page + '-' + index, value: '' }));
+  return rows.slice(0, 150).map((row, index) => ({ ...row, source, page, type: 'text', id: 'overlay-' + page + '-' + index, value: '' }));
 }
 
 module.exports = { nativeFields, detectFlatFields };

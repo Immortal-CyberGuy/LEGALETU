@@ -11,17 +11,17 @@ services:
         VITE_FIREBASE_SENDER: "${VITE_FIREBASE_SENDER:-}"
         VITE_FIREBASE_APP_ID: "${VITE_FIREBASE_APP_ID:-}"
         VITE_FIREBASE_MEASURE: "${VITE_FIREBASE_MEASURE:-}"
-        VITE_LAWYER_API_KEY: "${VITE_LAWYER_API_KEY:-}"
     init: true
     ports:
       - "${APP_PORT:-3080}:${PORT:-4000}"
     environment:
       NODE_ENV: "${NODE_ENV:-production}"
       PORT: "${PORT:-4000}"
+      ADVO_CLIENT_ORIGIN: "${ADVO_CLIENT_ORIGIN:-}"
+      FIREBASE_WEB_API_KEY: "${VITE_FIREBASE_API:-}"
       GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
       GEMINI_MODEL: "${GEMINI_MODEL:-}"
       GOOGLE_API_KEY: "${GOOGLE_API_KEY:-}"
-      LAWYER_API_KEY: "${LAWYER_API_KEY:-}"
     volumes:
       - uploads:/app/uploads
 
