@@ -37,6 +37,16 @@ jobs:
             -e ADVO_TEST_URL=http://127.0.0.1:4000 \
             -v "$PWD/server/test/advoTalk.test.cjs:/web/advoTalk.test.cjs:ro" \
             legalsetu-test-client node --test /web/advoTalk.test.cjs
+      - name: Verify multilingual messages and two-way browser audio on Docker
+        shell: bash
+        run: |
+          set -euo pipefail
+          client=$(docker create legalsetu-test-client)
+          mkdir -p node_modules
+          docker cp "$client:/web/node_modules/playwright-core" node_modules/playwright-core
+          docker rm "$client"
+          export CHROME_BIN="$(command -v google-chrome)"
+          ADVO_TEST_URL=http://127.0.0.1:3080 npm run test:advotalk:voice
       - name: Show application logs on failure
         if: failure()
         run: docker compose logs --tail=60

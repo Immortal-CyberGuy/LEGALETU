@@ -1,7 +1,10 @@
 const { Server } = require('socket.io');
 const { session, requireMember } = require('./advoTalkStore');
 
+const { createCallManager } = require('./advoTalkCalls');
+
 let io;
+let calls;
 const room = (role, id) => role + ':' + id;
 const typing = new Map();
 
@@ -50,6 +53,7 @@ function attach(server) {
     options.cors = { origin: allowed.origin, methods: ['GET', 'POST'] };
   }
   io = new Server(server, options);
+  calls = createCallManager(io);
   io.use((socket, next) => {
     const actor = session(socket.handshake.auth?.token);
     if (!actor) {
@@ -62,6 +66,7 @@ function attach(server) {
   });
   io.on('connection', socket => {
     const actor = socket.data.actor;
+    calls.register(socket);
     socket.join(room(actor.role, actor.id));
     socket.join('session:' + actor.hash);
     if (actor.role === 'advocate') status(actor.id);
@@ -72,12 +77,13 @@ function attach(server) {
     socket.on('join-consultation', (value, ack) => {
       try {
         const c = requireMember(actor, typeof value === 'string' ? value : value?.consultationId);
-        socket.join('consultation:' + c.id);
+        calls.join(socket, c.id);
         if (typeof ack === 'function') ack({ success: true });
       } catch {
         if (typeof ack === 'function') ack({ success: false });
       }
     });
+    socket.on('leave-consultation', value => calls.leave(socket, typeof value === 'string' ? value : value?.consultationId));
     for (const event of ['typing-start', 'typing-stop']) {
       socket.on(event, value => {
         try { setTyping(actor, value?.consultationId, event === 'typing-start'); } catch { /* No access to this room. */ }
@@ -94,4 +100,8 @@ function disconnectSession(hash) {
   io?.in('session:' + hash).disconnectSockets(true);
 }
 
-module.exports = { attach, isOnline, notify, status, setTyping, getTyping, disconnectSession };
+function endConsultation(id) {
+  calls?.endConsultation(id);
+}
+
+module.exports = { attach, isOnline, notify, status, setTyping, getTyping, disconnectSession, endConsultation };

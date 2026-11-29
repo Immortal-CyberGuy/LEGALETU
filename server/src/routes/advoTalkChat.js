@@ -80,16 +80,21 @@ router.get('/consultations/:id/messages', (req, res) => {
 });
 
 router.post('/messages', (req, res) => {
-  const { consultationId, message, clientMessageId } = req.body || {};
+  const { consultationId, message, clientMessageId, language } = req.body || {};
   const c = requireMember(req.actor, consultationId);
   if (c.status !== 'active') throw error(409, 'This consultation has ended.');
   if (typeof message !== 'string' || !message.trim() || message.length > 5000) throw error(400, 'Enter a message of 1–5,000 characters.');
+  if (language != null && (typeof language !== 'string' || language.length > 12 ||
+      !/^[a-z]{2,3}(?:-[a-z]{4})?(?:-(?:[a-z]{2}|\d{3}))?$/i.test(language))) {
+    throw error(400, 'Choose a supported message language.');
+  }
   const key = text(clientMessageId, 80);
   const prior = key && state().messages.find(m => m.consultation_id === c.id && m.sender_id === req.actor.id && m.client_message_id === key);
   if (prior) return res.json({ success: true, message: prior });
   const m = update(d => {
     const item = { id: randomUUID(), consultation_id: c.id, sender_id: req.actor.id, sender_type: req.actor.role,
-      message: message.trim(), message_type: 'text', created_at: timestamp(), is_read: false, client_message_id: key };
+      message: message.trim(), message_type: 'text', ...(language && { language }),
+      created_at: timestamp(), is_read: false, client_message_id: key };
     d.messages.push(item);
     const entry = requireMember(req.actor, c.id, d);
     entry.last_message = item.message; entry.last_message_time = item.created_at; entry.hidden = false;
@@ -111,6 +116,7 @@ router.post('/consultations/:id/end', (req, res) => {
       const item = requireMember(req.actor, c.id, d);
       item.status = 'completed'; item.ended_at = timestamp();
     });
+    live.endConsultation(c.id);
     live.notify(c, 'consultation-ended', { consultationId: c.id, status: 'completed' });
   }
   res.json({ success: true, status: 'completed' });

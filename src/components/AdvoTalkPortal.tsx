@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowLeft, Briefcase, Eye, EyeOff, LogOut, MessageCircle, Scale, Send, UserRound, X } from 'lucide-react';
+import { ArrowLeft, Briefcase, Eye, EyeOff, LogOut, MessageCircle, Scale, UserRound, X } from 'lucide-react';
 import type { Socket } from 'socket.io-client';
+import AdvoTalkCall from './AdvoTalkCall';
+import { AdvoTalkSpeech, ReadMessage, VoiceComposer } from './AdvoTalkSpeech';
 import LocalizedText from './LocalizedText';
 import { advoRequest, advocateRequest, clearAdvocateSession, getAdvocateSession, openAdvoSocket, saveAdvocateSession } from '../services/advoTalk';
 
 type Props = { onNavigate: (section: string) => void };
 type Advocate = { id: string; full_name: string; rating?: number; consultation_fee?: number };
 type Consultation = { id: string; user_name: string; status: 'active' | 'completed'; started_at: string; fee_amount?: number; last_message?: string };
-type ChatMessage = { id: string; sender_type: 'user' | 'advocate'; message: string; created_at: string };
+type ChatMessage = { id: string; sender_type: 'user' | 'advocate'; message: string; language?: string; created_at: string };
 type RoomEvent = { consultationId?: string; userType?: string };
 const primaryButton = 'rounded-xl bg-purple-600 px-5 py-3 font-medium text-white hover:bg-purple-700 disabled:opacity-50';
 const inputStyle = 'mt-2 w-full rounded-xl border border-gray-300 px-4 py-3 text-gray-900 focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-200';
@@ -50,6 +52,8 @@ function Dashboard({ profile, onLogout }: { profile: Advocate; onLogout: () => v
   const [consultations, setConsultations] = useState<Consultation[]>([]);
   const [room, setRoom] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messagesReady, setMessagesReady] = useState(false);
+  const [callBusy, setCallBusy] = useState(false);
   const [draft, setDraft] = useState('');
   const [connected, setConnected] = useState(false);
   const [socket, setSocket] = useState<Socket | null>(null);
@@ -75,7 +79,10 @@ function Dashboard({ profile, onLogout }: { profile: Advocate; onLogout: () => v
     const sequence = ++messageSequence.current;
     try {
       const data = await advocateRequest('/api/advocate-chat/consultations/'+encodeURIComponent(id)+'/messages');
-      if (sequence === messageSequence.current && roomRef.current === id) setMessages(data.messages);
+      if (sequence === messageSequence.current && roomRef.current === id) {
+        setMessages(data.messages);
+        setMessagesReady(true);
+      }
     } catch (failure) { if(sequence === messageSequence.current && roomRef.current === id) setError(reason(failure)); }
   },[]);
   useEffect(()=>{
@@ -104,7 +111,7 @@ function Dashboard({ profile, onLogout }: { profile: Advocate; onLogout: () => v
   function showRoom(next: string | null) {
     if(roomRef.current) {socket?.emit('typing-stop',{consultationId:roomRef.current});socket?.emit('leave-consultation',roomRef.current);}
     clearTimeout(typingUntil.current); clearTimeout(remoteTypingUntil.current); ++messageSequence.current;
-    roomRef.current=next; setRoom(next); setMessages([]); setDraft(''); setClientTyping(false); setError('');
+    roomRef.current=next; setRoom(next); setMessages([]); setMessagesReady(false); setDraft(''); setClientTyping(false); setError('');
     if(next){socket?.emit('join-consultation',next); void refreshMessages(next);}
   }
   function updateDraft(value: string) {
@@ -113,12 +120,12 @@ function Dashboard({ profile, onLogout }: { profile: Advocate; onLogout: () => v
     socket?.emit(value.trim()?'typing-start':'typing-stop',{consultationId:room});
     if(value.trim())typingUntil.current=setTimeout(()=>socket?.emit('typing-stop',{consultationId:room}),1100);
   }
-  async function send(e: FormEvent) {
+  async function send(e: FormEvent, language: string) {
     e.preventDefault();
     if(!room || !draft.trim() || sending || selected?.status!=='active')return;
     const id=room; const sent=draft.trim(); setError(''); setSending(true);
     try {
-      await advocateRequest('/api/advocate-chat/messages',json('POST',{consultationId:id,message:sent,messageType:'text'}));
+      await advocateRequest('/api/advocate-chat/messages',json('POST',{consultationId:id,message:sent,language,messageType:'text'}));
       if(roomRef.current===id){setDraft(''); socket?.emit('typing-stop',{consultationId:id}); await refreshMessages(id);}
       void refreshList();
     } catch(failure){if(roomRef.current===id)setError(reason(failure));} finally{setSending(false);}
@@ -152,21 +159,21 @@ function Dashboard({ profile, onLogout }: { profile: Advocate; onLogout: () => v
           <span className="text-right text-sm"><span className="block">{c.status}</span><time className="text-gray-600">{new Date(c.started_at).toLocaleDateString()}</time></span>
         </button>)}
       </section>
-    </> : <section className="mx-auto flex h-[min(640px,75vh)] flex-col rounded-2xl border bg-white shadow-lg">
+    </> : <AdvoTalkSpeech key={selected.id} messages={messages} ready={messagesReady} self="advocate" callBusy={callBusy} active={selected.status==='active'}>
+    <section className="mx-auto flex h-[min(640px,75vh)] flex-col rounded-2xl border bg-white shadow-lg">
       <header className="flex items-center justify-between gap-2 border-b p-4"><div className="flex items-center gap-3"><button type="button" aria-label="Back to consultations" className="rounded-lg p-2 hover:bg-gray-100" onClick={()=>showRoom(null)}><ArrowLeft size={20}/></button><h2 className="font-semibold">{selected.user_name || 'Client'}</h2></div>
         {selected.status==='active' && <button disabled={ending} className="text-sm text-red-700" onClick={endRoom}><LocalizedText text="End consultation" /></button>}</header>
+      <AdvoTalkCall socket={socket} consultationId={selected.id} active={selected.status==='active'} onBusyChange={setCallBusy} />
       <div className="flex-1 overflow-y-auto p-4" role="log" aria-live="polite">
         {!messages.length && <p className="py-5 text-center text-gray-500"><LocalizedText text="No messages yet. Start the conversation!" /></p>}
         {messages.map(m=><div key={m.id} className={'mb-3 flex '+(m.sender_type==='advocate'?'justify-end':'justify-start')}><div className={'max-w-[85%] rounded-2xl px-4 py-2 '+(m.sender_type==='advocate'?'bg-purple-600 text-white':'bg-gray-100 text-gray-900')}>
-          <p className="whitespace-pre-wrap break-words">{m.message}</p><time className="text-xs opacity-80">{new Date(m.created_at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</time>
+          <p dir="auto" lang={m.language} className="whitespace-pre-wrap break-words">{m.message}</p><time className="text-xs opacity-80">{new Date(m.created_at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</time>
+          {m.sender_type!=='advocate' && <div><ReadMessage message={m} /></div>}
         </div></div>)}
         {clientTyping && <p className="text-sm text-gray-500"><LocalizedText text="Client is typing…" /></p>}<div ref={tail} />
       </div>
-      {selected.status==='active' ? <form onSubmit={send} className="flex items-center gap-2 border-t p-3">
-        <input className="min-w-0 flex-1 rounded-xl border px-4 py-3" aria-label="Message" placeholder="Type your message..." value={draft} disabled={sending} maxLength={4000} onChange={e=>updateDraft(e.target.value)} />
-        <button type="submit" disabled={sending || !draft.trim()} aria-label="Send message" className={primaryButton}><Send size={19}/></button>
-      </form> : <p className="border-t p-4 text-center text-gray-600"><LocalizedText text="This consultation has ended." /></p>}
-    </section>}
+      <VoiceComposer draft={draft} update={updateDraft} send={send} sending={sending} ended={selected.status!=='active'} label="Message" />
+    </section></AdvoTalkSpeech>}
   </div></div>;
 }
 

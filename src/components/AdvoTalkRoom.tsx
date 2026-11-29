@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, MessageCircle, Send } from 'lucide-react';
+import { ArrowLeft, MessageCircle } from 'lucide-react';
 import type { Socket } from 'socket.io-client';
+import AdvoTalkCall from './AdvoTalkCall';
+import { AdvoTalkSpeech, ReadMessage, VoiceComposer } from './AdvoTalkSpeech';
 import LocalizedText from './LocalizedText';
 import { visitorRequest } from '../services/advoTalk';
 
@@ -12,7 +14,7 @@ export type Consultation = {
   status: string;
 };
 
-type Message = { id: string; sender_type: string; message: string; created_at: string };
+type Message = { id: string; sender_type: string; message: string; language?: string; created_at: string };
 type RoomEvent = { consultationId?: string; consultation_id?: string; userType?: string; senderType?: string };
 
 export default function AdvoTalkRoom({ room, socket, connected, onBack }: {
@@ -25,6 +27,7 @@ export default function AdvoTalkRoom({ room, socket, connected, onBack }: {
   const [status, setStatus] = useState(room.status);
   const [online, setOnline] = useState(room.online);
   const [typing, setTyping] = useState(false);
+  const [callBusy, setCallBusy] = useState(false);
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -124,7 +127,7 @@ export default function AdvoTalkRoom({ room, socket, connected, onBack }: {
     } else socket.emit('typing-stop', { consultationId: room.id });
   }
 
-  async function send(event: React.FormEvent) {
+  async function send(event: React.FormEvent, language: string) {
     event.preventDefault();
     if (!draft.trim() || sending.current || ended) return;
     sending.current = true;
@@ -134,7 +137,7 @@ export default function AdvoTalkRoom({ room, socket, connected, onBack }: {
       const text = draft.trim();
       pendingSend.current ??= { text, id: crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint8Array(16))).join('-') };
       await visitorRequest('/api/advocate-chat/messages', {
-        method: 'POST', body: JSON.stringify({ consultationId: room.id, message: text, messageType: 'text', clientMessageId: pendingSend.current.id })
+        method: 'POST', body: JSON.stringify({ consultationId: room.id, message: text, language, messageType: 'text', clientMessageId: pendingSend.current.id })
       });
       edit('');
       refreshRoom.current();
@@ -143,7 +146,8 @@ export default function AdvoTalkRoom({ room, socket, connected, onBack }: {
     } finally { sending.current = false; setBusy(false); }
   }
 
-  return <section aria-label="Consultation chat" className="flex h-[600px] flex-col rounded-2xl bg-white shadow-lg">
+  return <AdvoTalkSpeech messages={messages} ready={ready} self="user" callBusy={callBusy} active={!ended}>
+    <section aria-label="Consultation chat" className="flex h-[600px] flex-col rounded-2xl bg-white shadow-lg">
     <div className="flex items-center gap-3 border-b border-gray-200 p-4">
       <button type="button" aria-label="Back to AdvoTalk" onClick={onBack} className="rounded-lg p-2 hover:bg-gray-100"><ArrowLeft size={20} /></button>
       <div>
@@ -151,20 +155,20 @@ export default function AdvoTalkRoom({ room, socket, connected, onBack }: {
         <p className="text-sm text-gray-600">{ended ? 'Consultation completed' : online ? 'Online' : 'Offline'}{connected && ' · Real-time'}</p>
       </div>
     </div>
+    <AdvoTalkCall socket={socket} consultationId={room.id} active={!ended} onBusyChange={setCallBusy} />
     <div ref={transcript} role="log" aria-label="Consultation messages" className="flex-1 space-y-4 overflow-y-auto p-4">
       {!ready && !error && <p className="text-center text-gray-500"><LocalizedText text="Loading messages…" /></p>}
       {ready && !messages.length && <div className="py-8 text-center text-gray-500"><MessageCircle className="mx-auto mb-3 h-12 w-12 text-gray-300" /><LocalizedText text="Start your conversation with the advocate" /></div>}
       {messages.map(item => <div key={item.id} className={'flex ' + (item.sender_type === 'user' ? 'justify-end' : 'justify-start')}>
         <div className={'max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-4 py-2 sm:max-w-md ' + (item.sender_type === 'user' ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-800')}>
-          <p className="text-sm">{item.message}</p><time className="mt-1 block text-xs opacity-80" dateTime={item.created_at}>{new Date(item.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
+          <p dir="auto" lang={item.language} className="text-sm">{item.message}</p><time className="mt-1 block text-xs opacity-80" dateTime={item.created_at}>{new Date(item.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
+          {item.sender_type !== 'user' && <ReadMessage message={item} />}
         </div>
       </div>)}
       {typing && <p role="status" className="text-sm text-gray-500">{room.name} is typing…</p>}
     </div>
     {error && <p role="alert" className="px-4 py-2 text-sm text-red-700">{error} <button onClick={() => refreshRoom.current()} className="underline">Retry</button></p>}
-    <form onSubmit={send} className="flex items-center gap-2 border-t border-gray-200 p-4">
-      <input value={draft} onChange={e => edit(e.target.value)} disabled={busy || ended} maxLength={4000} aria-label="Your message" placeholder={ended ? 'This consultation has ended' : 'Type your message...'} className="min-w-0 flex-1 rounded-xl border border-gray-200 px-4 py-2 focus:ring-2 focus:ring-blue-500" />
-      <button type="submit" aria-label="Send message" disabled={busy || ended || !draft.trim()} className="rounded-xl bg-blue-600 p-2 text-white hover:bg-blue-700 disabled:opacity-50"><Send size={20} /></button>
-    </form>
-  </section>;
+    <VoiceComposer draft={draft} update={edit} send={send} sending={busy} ended={ended} label="Your message" />
+    </section>
+  </AdvoTalkSpeech>;
 }

@@ -2,6 +2,8 @@
 
 **Deadline — 30 November 2026 at 11:59 p.m. IST.** Suggested track: **Everyday access**. One team member can submit for the team. Check the live participant dashboard for any changes. [Organizer’s dashboard and Round 2 rules](https://hackos.scaler.com/wispr/dashboard.html)
 
+The [Idea, builder prompt and Impact drafts](ROUND_ONE.md) use one rental-agreement example across all three Round 1 activities.
+
 ## 1. Reproduce the judge’s startup path
 
 - [x] Guest startup and data storage use one server and a local volume. Optional Firebase, MySQL, AWS and Google speech credentials are unnecessary for the sample workflows.
@@ -22,9 +24,12 @@ docker compose up --build
 
 - [x] A credential-free browser test selected and analyzed a real PDF, played its field question, filled it with simulated dictation and typing, and checked both values in the downloadable PDF.
 - [x] Two separate browser sessions registered an advocate, signed into the portal, displayed online presence, exchanged actual Socket.IO messages, showed typing, reopened the saved conversation, and ended the consultation.
-- [ ] For the walkthrough, open the portal in one browser and AdvoTalk in a second profile on the same server. Have a second participant reply. Use fictional form and registration details in a public recording.
+- [ ] Check the **voice and calls** step on the workflow for the commit you will submit. From a local checkout with Chrome installed, run `npm run test:advotalk:voice` after the native install and build. It checks editable dictated drafts, read-aloud replies and two-way WebRTC audio using a synthetic microphone. The browser speech fixture checks which language is requested. [Docker workflow runs](https://github.com/Immortal-CyberGuy/LEGALETU/actions/workflows/guest-docker.yml)
+- [ ] Check the device you will film using a real microphone, headphones and the selected system voice. If judging from different networks, serve the app over HTTPS, set up TURN if needed, and verify a two-way call with one person on mobile data. [Local and remote call setup](README.md#calls-between-devices)
 
 ## 2. Prepare the demo
+
+A 60-second AdvoTalk segment can follow the lease walkthrough. Show the tenant selecting Hindi, dictating “किराये के समझौते में नोटिस कितने दिन का है?”, checking the draft and sending it. In the advocate’s portal, play the message aloud. Have your second participant dictate and send a reply, then let the tenant hear it. Finish by showing the incoming call, the advocate answering and both people speaking. Use the sample lease and fictional identities in the recording. Time the complete product video against the three-minute limit.
 
 - [ ] Record a real microphone interaction in the browser and listen to the result on the device that will be filmed. For example, open the sample lease and ask about the notice period. Confirm that recognition heard the question accurately and compare the answer to the original PDF.
 - [ ] For a generated Hindi explanation, check live provider quota and `GEMINI_API_KEY` before recording. Keyless mode retrieves original passages and labels them. Use the app in guest mode for the demo.

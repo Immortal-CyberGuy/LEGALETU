@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "start": "node server/app.js",
-    "test:advotalk": "node --test server/test/advoTalk.test.cjs"
+    "test:advotalk": "node --test server/test/advoTalk.test.cjs",
+    "test:advotalk:voice": "node --test tests/advoTalkVoice.test.cjs"
   },
   "dependencies": {
     "firebase": "^11.9.1",
@@ -25,6 +26,7 @@
     "@types/react-dom": "^18.2.19",
     "@vitejs/plugin-react": "^4.2.1",
     "autoprefixer": "^10.4.17",
+    "playwright-core": "^1.65.1",
     "postcss": "^8.4.35",
     "tailwindcss": "^3.4.1",
     "typescript": "^5.2.2",

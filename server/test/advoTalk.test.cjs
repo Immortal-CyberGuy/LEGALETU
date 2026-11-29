@@ -122,22 +122,104 @@ test('two AdvoTalk participants exchange private live messages and reopen their 
   const messages = chat + '/consultations/' + id + '/messages';
   const fromClient = 'Could we discuss this fictional lease?';
   const fromAdvocate = 'Yes, which part of the fictional lease?';
-  async function send(sender, recipient, message, role) {
+  async function send(sender, recipient, message, role, language) {
     const incoming = nextEvent(recipient, 'new-message', event => event.consultationId === id && event.senderType === role);
-    const result = await request(chat + '/messages', { token: sender.token, body: { consultationId: id, message, messageType: 'text' } });
+    const result = await request(chat + '/messages', { token: sender.token, body: { consultationId: id, message, messageType: 'text', language } });
     const event = await incoming;
     assert.equal(event.id, result.message.id);
     assert.equal(event.senderType, role);
     assert.equal(event.message, message);
+    assert.equal(event.language, language);
+    assert.equal(result.message.language, language);
   }
-  await send(visitor, advocateSocket, fromClient, 'user');
+  await send(visitor, advocateSocket, fromClient, 'user', 'en-IN');
   await send(advocate, clientSocket, fromAdvocate, 'advocate');
   await request(messages, { token: outsider.token, status: 404 });
   await request(chat + '/messages', { token: outsider.token, body: { consultationId: id, message: 'unrelated' }, status: 404 });
 
+  const ack = (socket, event, data) => socket.timeout(15000).emitWithAck(event, data);
+  const outsiderSocket = await connect(outsider.token);
+  const secondDevice = await connect(advocate.token);
+  const envelope = () => ({ consultationId: id, callId: randomUUID() });
+
+  await t.test('only the two devices on an accepted audio call can exchange signaling', async () => {
+    assert.equal((await ack(outsiderSocket, 'join-consultation', id)).success, false);
+    assert.equal((await ack(outsiderSocket, 'call-invite', envelope())).ok, false);
+    assert.equal((await ack(clientSocket, 'join-consultation', id)).success, true);
+    assert.equal((await ack(clientSocket, 'call-invite', envelope())).ok, false);
+    for (const device of [advocateSocket, secondDevice]) {
+      assert.equal((await ack(device, 'join-consultation', id)).success, true);
+    }
+
+    let call = envelope();
+    const ringing = nextEvent(secondDevice, 'call-invite');
+    const invite = await ack(clientSocket, 'call-invite', call);
+    assert.equal(invite.ok, true);
+    assert.ok(Array.isArray(invite.iceServers));
+    assert.deepEqual(await ringing, call);
+    assert.equal((await ack(advocateSocket, 'call-invite', envelope())).ok, false);
+    assert.equal((await ack(clientSocket, 'call-accept', call)).ok, false);
+    assert.equal((await ack(clientSocket, 'call-signal', { ...call, candidate: { candidate: '' } })).ok, false);
+    const cancelled = nextEvent(advocateSocket, 'call-end');
+    assert.equal((await ack(clientSocket, 'call-end', call)).ok, true);
+    assert.equal((await cancelled).reason, 'cancelled');
+    assert.equal((await ack(clientSocket, 'call-invite', call)).ok, false);
+    assert.equal((await ack(advocateSocket, 'call-accept', call)).ok, false);
+
+    call = envelope();
+    assert.equal((await ack(clientSocket, 'call-invite', call)).ok, true);
+    const declined = nextEvent(clientSocket, 'call-end');
+    assert.equal((await ack(secondDevice, 'call-decline', call)).ok, true);
+    assert.equal((await declined).reason, 'declined');
+
+    call = envelope();
+    assert.equal((await ack(clientSocket, 'call-invite', call)).ok, true);
+    const accepted = nextEvent(clientSocket, 'call-accept');
+    const dismissed = nextEvent(advocateSocket, 'call-end');
+    const pickedUp = await ack(secondDevice, 'call-accept', call);
+    assert.equal(pickedUp.ok, true);
+    assert.ok(Array.isArray(pickedUp.iceServers));
+    assert.deepEqual(await accepted, call);
+    assert.equal((await dismissed).reason, 'answered-elsewhere');
+    assert.equal((await ack(advocateSocket, 'call-accept', call)).ok, false);
+
+    const offer = { description: { type: 'offer', sdp: 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n' } };
+    const ice = { candidate: { candidate: 'candidate:1 1 udp 1 127.0.0.1 10000 typ host', sdpMid: '0', sdpMLineIndex: 0 } };
+    for (const device of [advocateSocket, outsiderSocket]) {
+      assert.equal((await ack(device, 'call-signal', { ...call, ...ice })).ok, false);
+      assert.equal((await ack(device, 'call-end', call)).ok, false);
+    }
+    let leaked = false;
+    const leak = () => { leaked = true; };
+    advocateSocket.on('call-signal', leak);
+    outsiderSocket.on('call-signal', leak);
+    const offerAtPeer = nextEvent(secondDevice, 'call-signal');
+    assert.equal((await ack(clientSocket, 'call-signal', { ...call, ...offer })).ok, true);
+    assert.deepEqual(await offerAtPeer, { ...call, ...offer });
+    const iceAtCaller = nextEvent(clientSocket, 'call-signal');
+    assert.equal((await ack(secondDevice, 'call-signal', { ...call, ...ice })).ok, true);
+    assert.deepEqual(await iceAtCaller, { ...call, ...ice });
+    const lost = nextEvent(clientSocket, 'call-end');
+    secondDevice.disconnect();
+    assert.equal((await lost).reason, 'disconnected');
+
+    // Acknowledgements flush earlier packets on these individual transports.
+    await ack(advocateSocket, 'join-consultation', id);
+    await ack(outsiderSocket, 'join-consultation', id);
+    assert.equal(leaked, false);
+    advocateSocket.off('call-signal', leak);
+    outsiderSocket.off('call-signal', leak);
+  });
+
+  const finalCall = envelope();
+  assert.equal((await ack(advocateSocket, 'call-invite', finalCall)).ok, true);
+  assert.equal((await ack(clientSocket, 'call-accept', finalCall)).ok, true);
+  const hangup = nextEvent(advocateSocket, 'call-end');
   const ended = nextEvent(clientSocket, 'consultation-ended', event => event.consultationId === id);
   await request(chat + '/consultations/' + id + '/end', { token: advocate.token, body: {} });
   await ended;
+  assert.equal((await hangup).reason, 'consultation-ended');
+  assert.equal((await ack(clientSocket, 'call-invite', envelope())).ok, false);
   const offline = nextEvent(clientSocket, 'advocate-status-update', event => event.advocateId === advocateId && !event.isOnline);
   const revoked = nextEvent(advocateSocket, 'disconnect');
   await request(auth + '/logout', { token: advocate.token, body: {} });
@@ -151,6 +233,7 @@ test('two AdvoTalk participants exchange private live messages and reopen their 
   }
   const restored = await request(messages, { token: visitor.token });
   assert.equal(restored.status, 'completed');
+  assert.deepEqual(restored.messages.map(message => message.language), ['en-IN', undefined]);
   assert.deepEqual(restored.messages.map(message => message.message), [fromClient, fromAdvocate]);
   const { chatHistory } = await request(chat + '/user-chat-history', { token: visitor.token });
   assert.equal(chatHistory.find(room => room.consultation_id === id)?.message_count, 2);

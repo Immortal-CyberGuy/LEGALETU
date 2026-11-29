@@ -1,12 +1,14 @@
 # LegalSetu
 
-LegalSetu helps people in India ask legal questions, understand a document, explore the Constitution, fill legal forms, and chat directly with an advocate. These tools open as a guest. The sample workflows run on one application server with local files.
+LegalSetu helps people in India ask legal questions, understand a document, explore the Constitution, fill legal forms, and speak directly with an advocate. In AdvoTalk, clients and advocates can dictate messages, listen to replies or start a private audio call. These tools open as a guest. The sample workflows run on one application server with local files.
 
 ## Run with Docker
 
-From the repository root:
+Install Docker with the Compose v2 plugin (Docker Desktop includes it), start its engine, then run:
 
 ```sh
+git clone https://github.com/Immortal-CyberGuy/LEGALETU.git
+cd LEGALETU
 docker compose up --build
 ```
 
@@ -16,7 +18,7 @@ Open **http://localhost:3080**. The first build needs internet to install packag
 
 | Tool | Try it as a guest | With a server-side Gemini key |
 | --- | --- | --- |
-| AdvoTalk | An advocate registers and signs in to the Advocate Portal. A client opens AdvoTalk in another browser, chooses the advocate and starts a private live consultation. | Socket.IO handles the connection independently of Gemini. |
+| AdvoTalk | An advocate registers and signs in to the Advocate Portal. A client chooses the online advocate in a second browser. Both can dictate, listen to replies or talk over a private audio call. | Socket.IO handles the connection independently of Gemini. |
 | Legal chat | Ask “What does Article 14 say?” and read the matching provision from the bundled Constitution. | Ask open-ended questions in your selected language. |
 | Document analysis and Q&A | Select **Try sample agreement**, open document chat and ask “How much written notice is required?” Compare the answer with the 30-day clause in **Read original PDF**. Uploads support PDF, DOCX, text and images. Local mode retrieves source passages. | Receive a generated summary, explanations of clauses, potential risks and answers in the selected language. |
 | Constitution Explorer | Search an article such as **21A**, or a supported topic such as **शिक्षा**. Read the original article and follow the official source. | Additional translation where available. |
@@ -26,11 +28,33 @@ The microphone and read-aloud controls use browser speech support. Allow microph
 
 ## Try AdvoTalk with two people
 
-1. In the first browser, open **AdvoTalk → Register as an advocate**. Complete the registration steps and sign in to **Advocate Portal**. Keep the portal open so the advocate appears online. Use fictional details for a demonstration.
-2. In a separate browser or profile on the same server, open **AdvoTalk**. Select the registered advocate and start a chat. The advocate receives the consultation in the portal. Both participants can exchange messages and see when the other person is typing.
-3. Reopen the conversation to read its history. Ending the consultation closes it for both participants. A client can review a completed session.
+Use two browser profiles on the same computer for the simplest demo. Open **Talk to Lawyers** on the home screen. A fresh install has an empty advocate directory.
 
-The server uses Socket.IO for presence and message delivery. It stores account records, password hashes, private registration uploads and conversation history under `uploads/advotalk/`. Guests have a browser-specific client session. Signed-in clients can use the existing Firebase web project. Advocates use their own portal login. A fresh installation starts with an empty roster. Registration records professional details supplied by the advocate. The listed fee is informational and the app does not collect payment.
+1. **Advocate:** select **Register as an advocate**, complete registration with fictional details for a demo, then sign in to **Advocate Portal**. Keep the portal open.
+2. **Client:** open **Talk to Lawyers** in the other profile. Choose the online advocate and select **Chat Now**. The advocate opens the new consultation in the portal.
+3. In either chat, select a **Speech language** and **Dictate message**. Say a sentence, check or correct the draft, then select **Send message**. For example, choose हिन्दी and ask “मेरे किराये के समझौते में नोटिस कितने दिन का है?” The other person can choose **Read message aloud** on the received message or enable **Read new replies aloud** for subsequent replies. Each person can dictate in their own selected language. Playback uses the language attached to the message. The text and call audio stay in the speaker’s own language.
+4. With both people in the same active consultation, either can select **Start voice call** and allow microphone access. The other person selects **Answer call** or **Decline**. During the call use **Mute microphone**, **Unmute microphone**, or **End call**. Hanging up leaves the chat open. Ending the consultation closes it for both people.
+5. Reopen the chat to review sent messages. LegalSetu stores the text of a dictated message after you send it. It does not record call audio.
+
+Speech input and output offer English, Hindi, Bengali, Telugu, Tamil, Marathi, Gujarati, Kannada, Malayalam, Odia, Punjabi, Assamese and Urdu. For a recorded demo, use Chrome or Edge with microphone access and a voice installed for your chosen language. Recognition support varies by browser and language and may use the browser vendor’s online service. You can still type when dictation is unavailable or a microphone is denied. Use headphones to prevent feedback when demonstrating with two people in one room.
+
+### Calls between devices
+
+On a single computer, both profiles use the same `http://localhost:3080` address with no API keys. On separate devices, open the **same HTTPS deployment** on both. A plain HTTP LAN address can prevent browser microphone access. If using a reverse proxy, forward `/socket.io/` with WebSocket upgrade support alongside the web app and API.
+
+Socket.IO carries invitations and connection setup. WebRTC carries live audio. For connections across different networks, supply your own STUN and TURN service as needed. STUN helps browsers find a direct path. TURN relays media when network restrictions prevent one. The application container exposes its HTTP port. The TURN service has its own listener and relay ports. [WebRTC TURN configuration](https://webrtc.org/getting-started/turn-server)
+
+For a deployment using coturn shared-secret authentication, set these private, server-side variables in the environment or a root `.env` used by Compose. Replace the example host and secret with your relay settings:
+
+```dotenv
+ADVO_STUN_URLS=stun:relay.example.org:3478
+ADVO_TURN_URLS=turn:relay.example.org:3478?transport=udp,turns:relay.example.org:5349?transport=tcp
+ADVO_TURN_SECRET=<same private secret as the TURN service>
+```
+
+Enable `use-auth-secret` on coturn and match `static-auth-secret` to `ADVO_TURN_SECRET`. Run `docker compose up -d` after changing these settings. The app issues temporary relay credentials to the call participants. Keep the shared secret out of browser build settings and Git. Test one caller on mobile data before sharing a remote demo link.
+
+The server uses Socket.IO for presence and message delivery. It stores account records, password hashes, private registration uploads and conversation history under `uploads/advotalk/`. Guests have a browser-specific client session. Signed-in clients can use the existing Firebase web project. Advocates use their own portal login. Registration records professional details supplied by the advocate. The listed fee is informational and the app does not collect payment.
 
 The original public site included AdvoTalk in a newer deployment than the July source checkout. This version restores the client, registration and portal flows on the local server. The previous deployment’s accounts and conversations are separate.
 
@@ -58,6 +82,18 @@ npm run build
 npm start
 ```
 
-Open **http://localhost:4000**, or the configured `PORT`. The native server stores forms under `uploads/` in its working directory. `GET /health` reports the storage mode and which optional services have configuration. `npm test --prefix server` runs a guest test in a temporary directory. Run `npm run test:advotalk` from the root after installing both project package sets for a separate two-participant Socket.IO test. It uploads the sample lease, checks its notice period, fills a sample form and reads both saved answers back from the downloaded PDF.
+Open **http://localhost:4000**, or the configured `PORT`. The native server stores forms under `uploads/` in its working directory. `GET /health` reports the storage mode and which optional services have configuration.
+
+## Verify a local build
+
+After the native install and build above, run:
+
+```sh
+npm test --prefix server
+npm run test:advotalk
+npm run test:advotalk:voice
+```
+
+The guest test uploads the sample lease and reads two saved answers back from a completed PDF. The AdvoTalk server test uses authenticated client and advocate sockets. The voice test requires an installed Google Chrome browser, or set `CHROME_BIN` to a Chromium executable. It opens two browser sessions against an isolated local server, exercises dictated drafts and read-aloud with controlled speech inputs, and checks that real WebRTC audio packets arrive in both directions using a synthetic microphone. For pronunciation and recognition quality, repeat the walkthrough with your device’s microphone and installed voices.
 
 This repository builds on the [original LegalSetu project published in July 2025](https://github.com/Immortal-CyberGuy/legalsetu/commit/fbe931b). The hackathon version adds single-container packaging, guest access, local storage and source lookup, built-in examples, and a keyless end-to-end test.
