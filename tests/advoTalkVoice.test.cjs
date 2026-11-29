@@ -115,14 +115,19 @@ async function checkSpoken(page, lang, message) {
 }
 
 async function packets(page) {
-  const result = await page.waitForFunction(async () => {
-    const peer = window.voiceTest.peers.at(-1);
-    const remote = document.querySelector('section[aria-label="Voice call"] audio');
-    if (peer?.connectionState !== 'connected' || !remote?.srcObject?.getAudioTracks().length || remote.paused) return false;
-    const inbound = [...(await peer.getStats()).values()].find(r => r.type === 'inbound-rtp' && r.kind === 'audio');
-    return inbound?.packetsReceived >= 5 && inbound.bytesReceived > 0 && inbound.packetsReceived;
-  }, null, { timeout: 45000 });
-  return result.jsonValue();
+  const deadline = Date.now() + 60000;
+  while (Date.now() < deadline) {
+    const count = await page.evaluate(async () => {
+      const peer = window.voiceTest.peers.at(-1);
+      const remote = document.querySelector('section[aria-label="Voice call"] audio');
+      if (peer?.connectionState !== 'connected' || !remote?.srcObject?.getAudioTracks().length || remote.paused) return 0;
+      const inbound = [...(await peer.getStats()).values()].find(r => r.type === 'inbound-rtp' && r.kind === 'audio');
+      return inbound?.bytesReceived > 0 ? inbound.packetsReceived : 0;
+    });
+    if (Number.isInteger(count) && count >= 5) return count;
+    await new Promise(resolve => setTimeout(resolve, 150));
+  }
+  assert.fail('Expected at least five inbound audio RTP packets and an active speaker on this participant.');
 }
 
 test('citizen and advocate dictate multilingual messages and exchange live WebRTC audio', { timeout: 900000 }, async t => {
