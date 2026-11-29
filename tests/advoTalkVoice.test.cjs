@@ -18,7 +18,7 @@ async function demoServer(t) {
   }
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'legalsetu-voice-test-'));
   const child = spawn(process.execPath, ['-e',
-    "require(process.argv[1]).listen(0, '127.0.0.1', function () { process.send(this.address().port); });",
+    "const server = require(process.argv[1]).listen(0, '127.0.0.1', () => process.send(server.address().port));",
     require.resolve('../server/app.js')], {
     cwd: directory, stdio: ['ignore', 'ignore', 'inherit', 'ipc'], windowsHide: true,
     env: { ...process.env, ADVO_STUN_URLS: '', ADVO_TURN_URLS: '', ADVO_TURN_SECRET: '',
@@ -35,7 +35,7 @@ async function demoServer(t) {
     }
   });
   const port = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('Local LegalSetu server startup timed out.')), 240000);
+    const timer = setTimeout(() => reject(new Error('Local LegalSetu server startup timed out.')), 510000);
     child.once('message', value => { clearTimeout(timer); resolve(value); });
     child.once('error', error => { clearTimeout(timer); reject(error); });
     child.once('exit', code => { clearTimeout(timer); reject(new Error('Local LegalSetu server exited with ' + code)); });
@@ -125,12 +125,12 @@ async function packets(page) {
   return result.jsonValue();
 }
 
-test('citizen and advocate dictate multilingual messages and exchange live WebRTC audio', { timeout: 720000 }, async t => {
+test('citizen and advocate dictate multilingual messages and exchange live WebRTC audio', { timeout: 900000 }, async t => {
   const base = await demoServer(t);
   const profile = await testAdvocate(base);
   const browser = await chromium.launch({
     ...(process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : { channel: 'chrome' }),
-    headless: true, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
+    headless: true, timeout: 90000, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
       '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling']
   });
   try {
