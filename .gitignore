@@ -1,7 +1,6 @@
 node_modules/
 dist/
-.env
-.env.*
+.env*
 !.env.example
 *.pem
 *.key
@@ -12,8 +11,5 @@ uploads/
 !public/sample-rental-agreement.pdf
 !server/src/samples/test_form.pdf
 .DS_Store
-
-.vercel/
-
 .vercel
-.env*
+firebase-debug*.log
