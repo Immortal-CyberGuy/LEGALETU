@@ -1,3 +1,4 @@
+import { uploadRequest } from '../../services/directUploads';
 import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Check, Download, FileText, Mic, Upload } from 'lucide-react';
@@ -128,7 +129,7 @@ const FormFilling: React.FC = () => {
     try {
       const body = new FormData();
       body.append('language', language); body.append('form', file);
-      const data = await readResult(await fetch(api + '/upload', { method: 'POST', body }));
+      const data = await readResult(await fetch(api + '/upload', await uploadRequest('form', body)));
       setJob(data); setFields(data.formFields);
       setAnswers(Object.fromEntries(data.formFields.map((f: Field) => [f.id, f.value || ''])));
       setPage(0); seen.current = new Set([0]); setShowPage(!data.formFields.length || (!data.native && data.pageCount > 1));

@@ -1,6 +1,12 @@
 const { createHmac, randomUUID } = require('node:crypto');
 const { requireMember } = require('./advoTalkStore');
 
+const { createCallStore } = require('./advoTalkCallStore');
+const { consultationRoom } = require('./advoTalkPresence');
+const { redis } = require('./advoTalkRedis');
+
+class CallError extends Error {}
+
 const ringTime = 30_000;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -33,128 +39,182 @@ function signalFor(input, caller) {
       return { candidate: { candidate, sdpMid, sdpMLineIndex, usernameFragment } };
     }
   }
-  throw new Error('Invalid audio connection details.');
+  throw new CallError('Invalid audio connection details.');
 }
 
-function createCallManager(io) {
-  const byConsultation = new Map();
-  const busy = new Set();
-  const consultationRoom = id => 'consultation:' + id;
+function createCallManager(io, presence) {
+  const store = createCallStore();
+  const ringTimers = new Map();
 
-  function finish(call, reason) {
-    clearTimeout(call.timer);
-    byConsultation.delete(call.consultationId);
-    for (const key of call.members) busy.delete(key);
-    const recipients = [call.caller, ...call.ringing];
-    if (call.receiver) recipients.push(call.receiver);
-    for (const id of recipients) io.to(id).emit('call-end', { ...call.envelope, reason });
+  function endDevices(call, reason) {
+    const id = call.envelope.callId;
+    clearTimeout(ringTimers.get(id));
+    ringTimers.delete(id);
+    const devices = [call.caller, ...call.ringing];
+    if (call.receiver) devices.push(call.receiver);
+    io.to(devices).emit('call-end', { ...call.envelope, reason });
   }
 
-  function leave(socket, id, reason = 'left') {
+  // Re-run the pure decision when another server wins a simultaneous transition.
+  async function change(id, decide) {
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const call = await store.read(id);
+      if (!call) return false;
+      const decision = decide(call);
+      if (!decision) return false;
+      if (!await store.replace(call, decision.next || null)) continue;
+      if (!decision.next) endDevices(call, decision.reason);
+      return call;
+    }
+    throw new CallError('The call just changed. Please try again.');
+  }
+
+  async function leave(socket, id, reason = 'left') {
     if (!id || socket.data.callConsultation !== id) return;
     delete socket.data.callConsultation;
-    socket.leave(consultationRoom(id));
-    const call = byConsultation.get(id);
-    if (!call) return;
-    if (socket.id === call.caller || socket.id === call.receiver) {
-      finish(call, reason);
-    } else if (call.ringing.delete(socket.id) && call.ringing.size === 0) {
-      finish(call, reason);
-    }
+    await socket.leave(consultationRoom(id));
+    await presence.remove(socket, id);
+    await change(id, call => {
+      if (socket.id === call.caller || socket.id === call.receiver) return { reason };
+      if (!call.ringing.includes(socket.id)) return;
+      const ringing = call.ringing.filter(device => device !== socket.id);
+      return ringing.length ? { next: { ...call, ringing } } : { reason };
+    });
   }
 
-  function join(socket, id) {
-    if (socket.data.callConsultation !== id) leave(socket, socket.data.callConsultation);
+  async function join(socket, id) {
+    if (socket.data.callConsultation !== id) await leave(socket, socket.data.callConsultation);
+    if (!socket.connected) return;
     socket.data.callConsultation = id;
-    socket.join(consultationRoom(id));
+    await socket.join(consultationRoom(id));
+    await presence.refresh(socket);
+  }
+
+  // The shared lease also releases busy users after an instance vanishes without
+  // sending disconnect. At rest, only an active caller/callee renews a live call.
+  async function maintain(socket) {
+    const id = socket.data.callConsultation;
+    if (!redis || !id) return;
+    const call = await store.read(id);
+    if (!call || ![call.caller, call.receiver, ...call.ringing].includes(socket.id)) return;
+    if (!call.receiver && call.ringUntil <= Date.now()) {
+      await change(id, current => current.envelope.callId === call.envelope.callId && !current.receiver && { reason: 'timeout' });
+      return;
+    }
+    const devices = await presence.connectedDevices(call);
+    if (!devices.includes(call.caller) || (call.receiver && !devices.includes(call.receiver))) {
+      if (await store.replace(call, null)) endDevices(call, 'disconnected');
+    } else if (call.receiver) {
+      await store.replace(call, call);
+    }
   }
 
   function register(socket) {
     const actor = socket.data.actor;
-    const recentInvites = new Set();
+    const recent = new Set();
+
     function handle(event, action) {
-      socket.on(event, (input, reply) => {
+      socket.on(event, async (input, reply) => {
         const ack = typeof reply === 'function' ? reply : () => {};
         try {
           if (!input || typeof input.callId !== 'string' || !uuid.test(input.callId) ||
               typeof input.consultationId !== 'string' || socket.data.callConsultation !== input.consultationId) {
-            throw new Error('Open the active consultation to use voice calls.');
+            throw new CallError('Open the active consultation to use voice calls.');
           }
-          const c = requireMember(actor, input.consultationId);
-          if (c.status !== 'active') throw new Error('This consultation has ended.');
-          const current = byConsultation.get(c.id);
-          if (event !== 'call-invite' && (!current || current.envelope.callId !== input.callId)) {
-            throw new Error('This call has already ended.');
-          }
-          action(input, c, current, ack);
+          const c = await requireMember(actor, input.consultationId);
+          if (c.status !== 'active') throw new CallError('This consultation has ended.');
+          if (!socket.connected || socket.data.callConsultation !== c.id) throw new CallError('Reopen this consultation.');
+          await action(input, c, ack);
         } catch (err) {
-          ack({ ok: false, error: err.message });
+          ack({ ok: false, error: err instanceof CallError || err.status || err.message === 'A participant is already in a call.'
+            ? err.message : 'Unable to reach the consultation service.' });
         }
       });
     }
 
-    handle('call-invite', (input, c, current, ack) => {
-      if (recentInvites.has(input.callId)) throw new Error('This invitation has already been used.');
-      const members = ['user:' + c.user_id, 'advocate:' + c.advocate_id];
-      if (current || members.some(key => busy.has(key))) throw new Error('A participant is already in a call.');
-      const peerRoom = members[actor.role === 'advocate' ? 0 : 1];
-      const room = io.sockets.adapter.rooms.get(consultationRoom(c.id));
-      const peer = io.sockets.adapter.rooms.get(peerRoom);
-      const ringing = new Set([...(peer || [])].filter(id => room?.has(id)));
-      if (!ringing.size) throw new Error('Ask the other participant to open this consultation, then try again.');
+    function matching(input, call) {
+      if (!call || call.envelope.callId !== input.callId) throw new CallError('This call has already ended.');
+    }
+
+    handle('call-invite', async (input, c, ack) => {
+      if (recent.has(input.callId)) throw new CallError('This invitation has already been used.');
+      const ringing = await presence.peers(c, actor.role === 'advocate' ? 'user' : 'advocate');
+      if (!ringing.length) throw new CallError('Ask the other participant to open this consultation, then try again.');
       const envelope = { consultationId: c.id, callId: input.callId };
-      const call = { consultationId: c.id, envelope, members, caller: socket.id, receiver: null, ringing };
-      call.timer = setTimeout(() => finish(call, 'timeout'), ringTime);
-      call.timer.unref();
-      byConsultation.set(c.id, call);
-      recentInvites.add(input.callId);
-      if (recentInvites.size > 32) recentInvites.delete(recentInvites.values().next().value);
-      for (const key of members) busy.add(key);
-      ack({ ok: true, iceServers: iceServers() });
-      for (const id of ringing) io.to(id).emit('call-invite', envelope);
-    });
-
-    handle('call-accept', (_input, _c, call, ack) => {
-      if (call.receiver || !call.ringing.has(socket.id)) throw new Error('This call is no longer ringing on this device.');
-      clearTimeout(call.timer);
-      call.receiver = socket.id;
-      for (const id of call.ringing) {
-        if (id !== socket.id) io.to(id).emit('call-end', { ...call.envelope, reason: 'answered-elsewhere' });
+      const call = { envelope, members: ['user:' + c.user_id, 'advocate:' + c.advocate_id],
+        caller: socket.id, receiver: null, ringing, ringUntil: Date.now() + ringTime };
+      if (!await store.replace(null, call)) throw new CallError('A participant is already in a call.');
+      recent.add(input.callId);
+      if (recent.size > 32) recent.delete(recent.values().next().value);
+      // A disconnect or consultation closure can race peer discovery and reservation.
+      try {
+        if (!socket.connected || socket.data.callConsultation !== c.id || (await requireMember(actor, c.id)).status !== 'active') {
+          throw new CallError('This consultation is no longer open.');
+        }
+      } catch (error) {
+        await store.replace(call, null);
+        throw error;
       }
-      call.ringing.clear();
+      const timer = setTimeout(() => {
+        ringTimers.delete(input.callId);
+        void change(c.id, current => current.envelope.callId === input.callId && !current.receiver && { reason: 'timeout' })
+          .catch(() => {});
+      }, ringTime);
+      timer.unref();
+      ringTimers.set(input.callId, timer);
       ack({ ok: true, iceServers: iceServers() });
-      io.to(call.caller).emit('call-accept', call.envelope);
+      io.to(ringing).emit('call-invite', envelope);
     });
 
-    handle('call-decline', (_input, _c, call, ack) => {
-      if (!call.ringing.has(socket.id)) throw new Error('This call is no longer ringing on this device.');
-      finish(call, 'declined');
+    handle('call-accept', async (input, c, ack) => {
+      const previous = await change(c.id, call => {
+        matching(input, call);
+        if (call.receiver || !call.ringing.includes(socket.id) || Date.now() >= call.ringUntil) {
+          throw new CallError('This call is no longer ringing on this device.');
+        }
+        return { next: { ...call, receiver: socket.id, ringing: [] } };
+      });
+      matching(input, previous);
+      const otherDevices = previous.ringing.filter(id => id !== socket.id);
+      if (otherDevices.length) io.to(otherDevices).emit('call-end', { ...previous.envelope, reason: 'answered-elsewhere' });
+      ack({ ok: true, iceServers: iceServers() });
+      io.to(previous.caller).emit('call-accept', previous.envelope);
+    });
+
+    handle('call-decline', async (input, c, ack) => {
+      const previous = await change(c.id, call => {
+        matching(input, call);
+        if (!call.ringing.includes(socket.id)) throw new CallError('This call is no longer ringing on this device.');
+        return { reason: 'declined' };
+      });
+      matching(input, previous);
       ack({ ok: true });
     });
 
-    handle('call-end', (_input, _c, call, ack) => {
-      if (socket.id !== call.caller && socket.id !== call.receiver) throw new Error('This device is not in the call.');
-      finish(call, call.receiver ? 'ended' : 'cancelled');
+    handle('call-end', async (input, c, ack) => {
+      const previous = await change(c.id, call => {
+        matching(input, call);
+        if (socket.id !== call.caller && socket.id !== call.receiver) throw new CallError('This device is not in the call.');
+        return { reason: call.receiver ? 'ended' : 'cancelled' };
+      });
+      matching(input, previous);
       ack({ ok: true });
     });
 
-    handle('call-signal', (input, _c, call, ack) => {
+    handle('call-signal', async (input, c, ack) => {
+      const call = await store.read(c.id);
+      matching(input, call);
       const caller = socket.id === call.caller;
-      if (!call.receiver || (!caller && socket.id !== call.receiver)) throw new Error('This device is not in the call.');
+      if (!call.receiver || (!caller && socket.id !== call.receiver)) throw new CallError('This device is not in the call.');
       const signal = signalFor(input, caller);
       io.to(caller ? call.receiver : call.caller).emit('call-signal', { ...call.envelope, ...signal });
       ack({ ok: true });
     });
-
-    socket.on('disconnect', () => leave(socket, socket.data.callConsultation, 'disconnected'));
   }
 
-  function endConsultation(id) {
-    const call = byConsultation.get(id);
-    if (call) finish(call, 'consultation-ended');
-  }
+  function endConsultation(id) { return change(id, () => ({ reason: 'consultation-ended' })); }
 
-  return { register, join, leave, endConsultation };
+  return { register, join, leave, maintain, endConsultation };
 }
 
 module.exports = { createCallManager };

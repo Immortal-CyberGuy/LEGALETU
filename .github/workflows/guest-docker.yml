@@ -47,6 +47,26 @@ jobs:
           docker rm "$client"
           export CHROME_BIN="$(command -v google-chrome)"
           ADVO_TEST_URL=http://127.0.0.1:3080 npm run test:advotalk:voice
+      - name: Check persistence and call signaling across two application instances
+        shell: bash
+        run: |
+          set -euo pipefail
+          app_image=$(docker inspect --format '{{.Image}}' "$(docker compose ps -q legalsetu)")
+          docker run -d --name shared-state redis:7-alpine
+          trap 'docker rm -f app-one app-two shared-state >/dev/null 2>&1 || true' EXIT
+          docker run --rm -v "$PWD/server/test:/app/test:ro" "$app_image" node --test /app/test/directUploads.test.cjs /app/test/hostedFiles.test.cjs
+          for spec in "app-one 4101" "app-two 4102"; do
+            read -r name port <<< "$spec"
+            docker run -d --name "$name" --network container:shared-state \
+              -e PORT="$port" -e REDIS_URL=redis://127.0.0.1:6379 "$app_image"
+          done
+          docker run --rm --network container:shared-state \
+            -e ADVO_STORE_TEST_REDIS_URL=redis://127.0.0.1:6379 \
+            -v "$PWD/server/test:/app/test:ro" "$app_image" node --test /app/test/advoTalkStore.test.cjs
+          docker run --rm --network container:shared-state \
+            -e ADVO_TEST_URL=http://127.0.0.1:4101 -e ADVO_TEST_PEER_URL=http://127.0.0.1:4102 \
+            -v "$PWD/server/test/advoTalk.test.cjs:/web/advoTalk.test.cjs:ro" \
+            legalsetu-test-client node --test /web/advoTalk.test.cjs
       - name: Show application logs on failure
         if: failure()
         run: docker compose logs --tail=60

@@ -8,7 +8,8 @@ const firebaseConfig = {
   storageBucket: import.meta.env.VITE_FIREBASE_BUCKET,
   messagingSenderId: import.meta.env.VITE_FIREBASE_SENDER,
   appId: import.meta.env.VITE_FIREBASE_APP_ID,
-  measurementId: import.meta.env.VITE_FIREBASE_MEASURE
+  measurementId: import.meta.env.VITE_FIREBASE_MEASURE,
+  ...(window as Window & { __LEGALSETU_FIREBASE__?: Record<string, string> }).__LEGALSETU_FIREBASE__
 };
 
 const authConfigured = [

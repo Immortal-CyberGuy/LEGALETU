@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "container",
+  "env": {
+    "LEGALSETU_VERCEL": "1",
+    "PORT": "4000"
+  },
+  "regions": [
+    "bom1"
+  ]
+}

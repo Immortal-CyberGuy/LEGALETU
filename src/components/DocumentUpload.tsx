@@ -1,3 +1,4 @@
+import { uploadRequest } from '../services/directUploads';
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { API_BASE_URL } from '../services/api';
@@ -97,7 +98,7 @@ export default function DocumentUpload({ owner = 'guest' }: { owner?: string }) 
       const body = new FormData();
       body.append('file', file);
       body.append('language', language);
-      const response = await fetch(`${API_BASE_URL}/api/analyze`, { method: 'POST', body });
+      const response = await fetch(`${API_BASE_URL}/api/analyze`, await uploadRequest('document', body));
       const result = await response.json();
       if (!response.ok || !result.analysis?.fullText || !result.analysisId) {
         throw new Error(result.error || 'Could not read this document. Try a PDF with selectable text.');

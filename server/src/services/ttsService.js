@@ -1,7 +1,7 @@
 // server/src/services/ttsService.js
 const axios = require('axios');
-const fs = require('fs').promises;
-const path = require('path');
+const { randomUUID } = require('node:crypto');
+const { writePrivate } = require('./privateFiles');
 
 class TTSService {
   constructor() {
@@ -73,16 +73,9 @@ class TTSService {
         }
       );
 
-      const audioContent = response.data.audioContent;
-      const fileName = `tts_${Date.now()}.mp3`;
-      const filePath = path.join('uploads', 'audio', fileName);
-      
-      // Ensure directory exists
-      await fs.mkdir(path.join('uploads', 'audio'), { recursive: true });
-      
-      // Save audio file
-      await fs.writeFile(filePath, Buffer.from(audioContent, 'base64'));
-      
+      const fileName = 'tts_' + randomUUID() + '.mp3';
+      await writePrivate('audio/' + fileName, Buffer.from(response.data.audioContent, 'base64'), 'audio/mpeg');
+
       return {
         audioUrl: `/uploads/audio/${fileName}`,
         fileName

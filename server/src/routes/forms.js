@@ -11,13 +11,28 @@ const { fillForm, inputError } = require('../services/formFillingService');
 const { previewImage } = require('../utils/pdfToImage');
 
 const router = express.Router();
-const root = path.resolve('uploads');
+const { blobEnabled, localRoot, scratchRoot, readPrivate, writePrivate, removePrivate, sendPrivate, sendBuffer } = require('../services/privateFiles');
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const upload = multer({ limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 1, fieldSize: 100 }, storage: multer.memoryStorage() });
 
-function jobPath(id) {
+function checkId(id) {
   if (typeof id !== 'string' || !uuid.test(id)) throw inputError('Invalid form ID.');
-  return path.join(root, 'forms', id);
+}
+const sourceName = metadata => metadata.image ? 'source.png' : 'source.pdf';
+
+async function withSavedForm(id, run) {
+  checkId(id);
+  const prefix = 'forms/' + id + '/';
+  const metadata = JSON.parse(await readPrivate(prefix + 'info.json'));
+  if (!blobEnabled()) return run(path.join(localRoot(), 'forms', id), metadata);
+  const job = await fs.mkdtemp(path.join(scratchRoot(), 'legalsetu-form-'));
+  try {
+    const name = sourceName(metadata);
+    await fs.writeFile(path.join(job, name), await readPrivate(prefix + name), { mode: 0o600 });
+    return await run(job, metadata);
+  } finally {
+    await fs.rm(job, { recursive: true, force: true });
+  }
 }
 function checkPage(number, count) {
   if (!Number.isInteger(number) || number < 0 || number >= count) throw inputError('Invalid page.');
@@ -44,9 +59,13 @@ router.post('/upload', upload.single('form'), async (req, res) => {
   const ext = path.extname(req.file.originalname).toLowerCase();
   if (!['.pdf', '.png', '.jpg', '.jpeg'].includes(ext)) throw inputError('Choose a PDF, JPG or PNG form.');
   const formId = randomUUID();
-  const job = jobPath(formId);
-  await fs.mkdir(path.dirname(job), { recursive: true });
-  await fs.mkdir(job, { mode: 0o700 });
+  const cloud = blobEnabled();
+  const localForms = path.join(localRoot(), 'forms');
+  if (!cloud) await fs.mkdir(localForms, { recursive: true, mode: 0o700 });
+  const job = cloud ? await fs.mkdtemp(path.join(scratchRoot(), 'legalsetu-form-')) : path.join(localForms, formId);
+  if (!cloud) await fs.mkdir(job, { mode: 0o700 });
+  const prefix = 'forms/' + formId + '/';
+  const source = ext === '.pdf' ? 'source.pdf' : 'source.png';
   try {
     const image = ext !== '.pdf';
     let pageCount = 1, native = [];
@@ -70,56 +89,56 @@ router.post('/upload', upload.single('form'), async (req, res) => {
     const formFields = native.length
       ? await questionsForNativeFields(native, language)
       : await detectFlatFields(await previewImage(job, 0, image), 0, language);
-    await fs.writeFile(path.join(job, 'info.json'), JSON.stringify(metadata), { mode: 0o600 });
+    // Publish the metadata after the original is available to every instance.
+    if (cloud) await writePrivate(prefix + source, await fs.readFile(path.join(job, source)), image ? 'image/png' : 'application/pdf');
+    await writePrivate(prefix + 'info.json', JSON.stringify(metadata), 'application/json');
     res.json({ success: true, formId, formFields, pageCount, native: Boolean(native.length), originalName: req.file.originalname });
   } catch (error) {
-    // All files in this newly created UUID folder belong to this failed upload.
-    await fs.rm(job, { recursive: true, force: true });
+    if (cloud) await Promise.allSettled([removePrivate(prefix + source), removePrivate(prefix + 'info.json')]);
+    else await fs.rm(job, { recursive: true, force: true });
     throw error;
+  } finally {
+    if (cloud) await fs.rm(job, { recursive: true, force: true });
   }
 });
 
 router.get('/:id/page/:index', async (req, res) => {
-  const job = jobPath(req.params.id);
-  const metadata = JSON.parse(await fs.readFile(path.join(job, 'info.json'), 'utf8'));
-  const page = Number(req.params.index);
-  checkPage(page, metadata.pageCount);
-  const buffer = await previewImage(job, page, metadata.image);
-  if (req.query.fields === '1') {
-    const formFields = metadata.native.length ? [] : await detectFlatFields(buffer, page, metadata.language);
-    return res.json({ success: true, formFields });
-  }
-  res.type('image/png').send(buffer);
+  await withSavedForm(req.params.id, async (job, metadata) => {
+    const page = Number(req.params.index);
+    checkPage(page, metadata.pageCount);
+    const buffer = await previewImage(job, page, metadata.image);
+    if (req.query.fields === '1') {
+      const formFields = metadata.native.length ? [] : await detectFlatFields(buffer, page, metadata.language);
+      return res.json({ success: true, formFields });
+    }
+    await sendBuffer(res, buffer, 'image/png');
+  });
 });
 
 router.post('/fill', async (req, res) => {
   const { formId, formData, formFields = [] } = req.body;
-  const job = jobPath(formId);
-  const metadata = JSON.parse(await fs.readFile(path.join(job, 'info.json'), 'utf8'));
-  if (!formData || typeof formData !== 'object' || Array.isArray(formData) || !Array.isArray(formFields) || formFields.length > 1500)
-    throw inputError('Invalid form answers.');
-  const overlays = formFields.filter(field => !metadata.native.some(n => n.id === field?.id));
-  for (const field of overlays) {
-    if (!field || typeof field.id !== 'string' || !/^(manual|overlay)-[a-zA-Z0-9-]{1,70}$/.test(field.id) ||
-        !Array.isArray(field.rect) || field.rect.length !== 4 || !field.rect.every(n => Number.isFinite(n) && n >= 0 && n <= 1) ||
-        field.rect[0] >= field.rect[2] || field.rect[1] >= field.rect[3]) throw inputError('Invalid position for a field.');
-    checkPage(field.page, metadata.pageCount);
-  }
-  const bytes = await fillForm(job, metadata, formData, overlays);
+  const bytes = await withSavedForm(formId, async (job, metadata) => {
+    if (!formData || typeof formData !== 'object' || Array.isArray(formData) || !Array.isArray(formFields) || formFields.length > 1500)
+      throw inputError('Invalid form answers.');
+    const overlays = formFields.filter(field => !metadata.native.some(n => n.id === field?.id));
+    for (const field of overlays) {
+      if (!field || typeof field.id !== 'string' || !/^(manual|overlay)-[a-zA-Z0-9-]{1,70}$/.test(field.id) ||
+          !Array.isArray(field.rect) || field.rect.length !== 4 || !field.rect.every(n => Number.isFinite(n) && n >= 0 && n <= 1) ||
+          field.rect[0] >= field.rect[2] || field.rect[1] >= field.rect[3]) throw inputError('Invalid position for a field.');
+      checkPage(field.page, metadata.pageCount);
+    }
+    return fillForm(job, metadata, formData, overlays);
+  });
   const id = randomUUID();
-  const directory = path.join(root, 'filled');
-  await fs.mkdir(directory, { recursive: true, mode: 0o700 });
-  await fs.writeFile(path.join(directory, id + '.pdf'), bytes, { flag: 'wx', mode: 0o600 });
+  await writePrivate('filled/' + id + '.pdf', Buffer.from(bytes), 'application/pdf');
   res.json({ success: true, downloadUrl: '/api/forms/download/' + id + '.pdf' });
 });
 
 router.get('/download/:fileName', async (req, res) => {
   const file = req.params.fileName;
   if (!file.endsWith('.pdf') || !uuid.test(file.slice(0, -4))) throw inputError('Invalid download ID.');
-  const source = path.join(root, 'filled', file);
-  await fs.access(source);
-  if (req.query.preview === '1') return res.type('pdf').set('Content-Disposition', 'inline').sendFile(source);
-  res.download(source, 'legalsetu-filled-form.pdf');
+  res.set('Content-Disposition', req.query.preview === '1' ? 'inline' : 'attachment; filename="legalsetu-filled-form.pdf"');
+  await sendPrivate(res, 'filled/' + file, 'application/pdf');
 });
 
 router.use((error, req, res, next) => {

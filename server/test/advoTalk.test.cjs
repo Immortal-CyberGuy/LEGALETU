@@ -56,6 +56,8 @@ function nextEvent(socket, name, match = () => true) {
 
 test('two AdvoTalk participants exchange private live messages and reopen their history', { timeout: 780000 }, async t => {
   const external = process.env.ADVO_TEST_URL;
+  const peer = process.env.ADVO_TEST_PEER_URL;
+  if (peer && !external) throw new Error('Set ADVO_TEST_URL and ADVO_TEST_PEER_URL to two disposable server origins sharing Redis.');
   const directory = external ? null : await fs.mkdtemp(path.join(os.tmpdir(), 'legalsetu-advotalk-test-'));
   const sockets = [];
   let local;
@@ -82,8 +84,8 @@ test('two AdvoTalk participants exchange private live messages and reopen their 
     return data;
   }
 
-  async function connect(token) {
-    const socket = io(base(), { auth: { token }, transports: ['websocket'], autoConnect: false, reconnection: false, forceNew: true });
+  async function connect(token, url = base()) {
+    const socket = io(url, { auth: { token }, transports: ['websocket'], autoConnect: false, reconnection: false, forceNew: true });
     sockets.push(socket);
     const ready = nextEvent(socket, 'connect');
     socket.connect();
@@ -109,7 +111,7 @@ test('two AdvoTalk participants exchange private live messages and reopen their 
   const outsider = await createVisitor('Another Fictional Client');
   const clientSocket = await connect(visitor.token);
   const online = nextEvent(clientSocket, 'advocate-status-update', event => event.advocateId === advocateId && event.isOnline);
-  const advocateSocket = await connect(advocate.token);
+  const advocateSocket = await connect(advocate.token, peer || base());
   await online;
   const listed = await request(chat + '/advocates', { token: visitor.token });
   const listing = listed.advocates.find(person => person.id === advocateId);
@@ -120,6 +122,14 @@ test('two AdvoTalk participants exchange private live messages and reopen their 
   const id = session.consultationId;
   assert.equal((await opened).consultationId, id);
   const messages = chat + '/consultations/' + id + '/messages';
+  if (peer) {
+    const typing = nextEvent(advocateSocket, 'user-typing', value => value.consultationId === id);
+    await request(chat + '/consultations/' + id + '/typing', { token: visitor.token, body: { typing: true } });
+    await typing;
+    const reply = await fetch(peer + messages, { headers: { authorization: 'Bearer ' + advocate.token } });
+    assert.equal(reply.status, 200);
+    assert.deepEqual((await reply.json()).typing, [{ id: visitor.visitor.id, name: visitor.visitor.name }]);
+  }
   const fromClient = 'Could we discuss this fictional lease?';
   const fromAdvocate = 'Yes, which part of the fictional lease?';
   async function send(sender, recipient, message, role, language) {
@@ -139,7 +149,7 @@ test('two AdvoTalk participants exchange private live messages and reopen their 
 
   const ack = (socket, event, data) => socket.timeout(15000).emitWithAck(event, data);
   const outsiderSocket = await connect(outsider.token);
-  const secondDevice = await connect(advocate.token);
+  const secondDevice = await connect(advocate.token, peer || base());
   const envelope = () => ({ consultationId: id, callId: randomUUID() });
 
   await t.test('only the two devices on an accepted audio call can exchange signaling', async () => {

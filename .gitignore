@@ -11,3 +11,8 @@ uploads/
 *.pdf
 !public/sample-rental-agreement.pdf
 .DS_Store
+
+.vercel/
+
+.vercel
+.env*

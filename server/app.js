@@ -1,4 +1,11 @@
 require('dotenv').config();
+const hosted = process.env.VERCEL === '1' || process.env.LEGALSETU_VERCEL === '1';
+if (hosted) {
+  // OCR tools and multipart parsers need scratch files. The container image is read-only.
+  const runtime = require('node:path').join(require('node:os').tmpdir(), 'legalsetu-runtime');
+  require('node:fs').mkdirSync(runtime, { recursive: true, mode: 0o700 });
+  process.chdir(runtime);
+}
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
@@ -24,7 +31,8 @@ app.use(cors({
 const uploadDirs = ['uploads', 'uploads/forms', 'uploads/filled', 'uploads/audio'];
 for (const dir of uploadDirs) fs.mkdirSync(dir, { recursive: true });
 
-app.use('/uploads/audio', express.static(path.resolve('uploads/audio')));
+if (!hosted) app.use('/uploads/audio', express.static(path.resolve('uploads/audio')));
+app.use('/api', require('./src/routes/directUploads'));
 app.post('/api/tts', requireConfig('GOOGLE_API_KEY'));
 app.use(ttsRoute);
 app.use('/api', analyzeRoutes);
@@ -34,13 +42,26 @@ for (const [path, router] of [['/api/advocate-auth', advoAuth.router], ['/api/ad
   app.use(path, (req, res, next) => { res.set('Cache-Control', 'private, no-store'); next(); }, router, advoChat.errors);
 }
 
+// These are the public settings used by the Firebase browser SDK.
+app.get('/firebase-config.js', (req, res) => {
+  const keys = { apiKey: 'API', authDomain: 'AUTH', projectId: 'ID', storageBucket: 'BUCKET',
+    messagingSenderId: 'SENDER', appId: 'APP_ID', measurementId: 'MEASURE' };
+  const config = Object.fromEntries(Object.entries(keys).flatMap(([name, suffix]) => {
+    const value = process.env['VITE_FIREBASE_' + suffix];
+    return value ? [[name, value]] : [];
+  }));
+  res.type('application/javascript').set('Cache-Control', 'no-store')
+    .send('window.__LEGALSETU_FIREBASE__ = ' + JSON.stringify(config).replace(/</g, '\\u003c') + ';');
+});
+
 app.get('/health', (req, res) => {
   res.json({
     status: 'OK',
     timestamp: new Date().toISOString(),
     uptime: process.uptime(),
     services: {
-      storage: 'local',
+      storage: hosted ? 'private-blob' : 'local',
+      directUploads: hosted,
       gemini: process.env.GEMINI_API_KEY ? 'configured' : 'not configured'
     }
   });

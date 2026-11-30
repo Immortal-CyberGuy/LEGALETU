@@ -2,7 +2,7 @@ const express = require('express');
 const multer = require('multer');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { createHash } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const pdfParse = require('pdf-parse');
@@ -12,9 +12,11 @@ const { generateText } = require('./src/config/gemini');
 const { languageCode, languages } = require('./src/config/languages');
 const { sourceReply, localAnalysis, localDocumentReply } = require('./src/services/localLegal');
 
+const { blobEnabled, scratchRoot, readPrivate, writePrivate, sendBuffer } = require('./src/services/privateFiles');
+
 const run = promisify(execFile);
 const router = express.Router();
-const upload = multer({ dest: 'uploads/', limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
+const upload = multer({ dest: scratchRoot(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
 const cache = new Map();
 const aiEnabled = () => Boolean(process.env.GEMINI_API_KEY?.trim());
 
@@ -118,6 +120,26 @@ async function analyzePages(pageTexts, language) {
   return localAnalysis(fullText, language, pageTexts, pages);
 }
 
+const cloudId = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+function remember(id, entry) {
+  if (!cache.has(id) && cache.size >= 40) cache.delete(cache.keys().next().value);
+  cache.set(id, entry);
+}
+async function loadAnalysis(id) {
+  if (cache.has(id)) return cache.get(id);
+  if (!blobEnabled() || typeof id !== 'string' || !cloudId.test(id)) return null;
+  let value;
+  try { value = JSON.parse(await readPrivate('analyses/' + id + '.json')); }
+  catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+  const entry = { pages: value.pages, analyses: new Map([[value.language, value.analysis]]) };
+  remember(id, entry);
+  return entry;
+}
+
+function sendAnalysis(res, value) {
+  return sendBuffer(res, Buffer.from(JSON.stringify(value)), 'application/json');
+}
+
 router.post('/analyze', upload.single('file'), async (req, res) => {
   const file = req.file;
   if (!file) return res.status(400).json({ error: 'No file uploaded' });
@@ -126,15 +148,17 @@ router.post('/analyze', upload.single('file'), async (req, res) => {
     if (!language) return res.status(400).json({ error: 'Unsupported language' });
     const pages = await readPages(file, language);
     if (!pages.some(page => page.trim())) return res.status(422).json({ error: 'No readable text found. Try a clearer scan or a text-based document.' });
-    const id = createHash('sha256').update(JSON.stringify(pages)).digest('hex');
+    const cloud = blobEnabled();
+    const id = cloud ? randomUUID() : createHash('sha256').update(JSON.stringify(pages)).digest('hex');
     let entry = cache.get(id);
     if (!entry) {
-      if (cache.size >= 40) cache.delete(cache.keys().next().value);
       entry = { pages, analyses: new Map() };
-      cache.set(id, entry);
     }
     if (!entry.analyses.has(language)) entry.analyses.set(language, await analyzePages(pages, language));
-    res.json({ status: 'completed', analysisId: id, analysis: entry.analyses.get(language) });
+    const analysis = entry.analyses.get(language);
+    if (cloud) await writePrivate('analyses/' + id + '.json', JSON.stringify({ pages, language, analysis }), 'application/json');
+    remember(id, entry);
+    await sendAnalysis(res, { status: 'completed', analysisId: id, analysis });
   } catch (err) {
     console.error('Document extraction failed:', err.code || err.name);
     res.status(422).json({ status: 'error', error: 'Unable to read this document. Try a text PDF, DOCX, clear scan or text file.' });
@@ -146,10 +170,10 @@ router.post('/analyze', upload.single('file'), async (req, res) => {
 router.get('/analysis/:id', async (req, res) => {
   const language = languageCode(req.query.lang || 'en');
   if (!language) return res.status(400).json({ error: 'Unsupported language' });
-  const entry = cache.get(req.params.id);
+  const entry = await loadAnalysis(req.params.id);
   if (!entry) return res.status(404).json({ error: 'Analysis not found' });
   if (!entry.analyses.has(language)) entry.analyses.set(language, await analyzePages(entry.pages, language));
-  return res.json(entry.analyses.get(language));
+  return sendAnalysis(res, entry.analyses.get(language));
 });
 
 router.post('/assist', async (req, res) => {
@@ -169,7 +193,14 @@ router.post('/assist', async (req, res) => {
 });
 
 router.post('/chat', async (req, res) => {
-  const { query, fullText, metadata = {} } = req.body;
+  const { query, analysisId } = req.body;
+  let { fullText, metadata = {} } = req.body;
+  if (analysisId) {
+    const entry = await loadAnalysis(analysisId);
+    if (!entry) return res.status(404).json({ error: 'Analysis not found' });
+    fullText = entry.pages.join('\n\n');
+    metadata = entry.analyses.get(req.body.language || 'en')?._meta || {};
+  }
   const language = languageCode(req.body.language || 'en');
   if (!language || typeof query !== 'string' || !query.trim() || typeof fullText !== 'string' || !fullText.trim()) {
     return res.status(400).json({ error: 'A question, document and supported language are required.' });

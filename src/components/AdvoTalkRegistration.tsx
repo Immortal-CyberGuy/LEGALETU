@@ -1,3 +1,4 @@
+import { uploadRequest } from '../services/directUploads';
 import { useState, type FormEvent } from 'react';
 import { Check, CheckCircle, Eye, EyeOff } from 'lucide-react';
 import LocalizedText from './LocalizedText';
@@ -69,7 +70,7 @@ export default function AdvoTalkRegistration({ onNavigate }: Props) {
     documents.forEach(doc => data.append('documents', doc));
     setSubmitting(true);
     try {
-      await advoRequest('/api/advocate-auth/register', { method: 'POST', body: data });
+      await advoRequest('/api/advocate-auth/register', await uploadRequest('registration', data));
       setStep(4);
       setProfile(emptyProfile);
       setPhoto(null);

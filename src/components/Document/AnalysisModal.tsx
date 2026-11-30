@@ -193,8 +193,9 @@ downloadAnalysis: 'Download Analysis',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           query,
-          fullText: analysis.fullText,
-          metadata: analysis._meta || {},
+          ...(analysisId?.length === 36
+            ? { analysisId }
+            : { fullText: analysis.fullText, metadata: analysis._meta || {} }),
           language,
         }),
       });

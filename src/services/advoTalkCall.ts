@@ -15,6 +15,7 @@ type Call = {
   waitingSignals: Signal[];
   waitingIce: RTCIceCandidateInit[];
   processing: Promise<void>;
+  ringTimer?: ReturnType<typeof setTimeout>;
   connectionTimer?: ReturnType<typeof setTimeout>;
   disconnectTimer?: ReturnType<typeof setTimeout>;
 };
@@ -58,8 +59,13 @@ export function openCallControls(socket: Socket, consultationId: string, show: (
   }
   function begin(id: string, caller: boolean) {
     current = { id, caller, announced: !caller, accepted: false, waitingSignals: [], waitingIce: [], processing: Promise.resolve() };
+    if (!caller) watchRing(current);
     update({ phase: caller ? 'microphone' : 'incoming', muted: false, notice: '' });
     return current;
+  }
+  function watchRing(call: Call) {
+    // Recover locally if the instance that originated an unanswered invitation goes away.
+    call.ringTimer = setTimeout(() => { if (!call.accepted) finish(call, endReasons.timeout, true); }, 40000);
   }
   const envelope = (call: Call): Envelope => ({ consultationId, callId: call.id });
   const matches = (call: Call, event: Envelope) => event?.consultationId === consultationId && event.callId === call.id;
@@ -70,6 +76,7 @@ export function openCallControls(socket: Socket, consultationId: string, show: (
       const event = call.caller || call.accepted ? 'call-end' : 'call-decline';
       socket.emit(event, envelope(call));
     }
+    clearTimeout(call.ringTimer);
     clearTimeout(call.connectionTimer);
     clearTimeout(call.disconnectTimer);
     call.peer?.close();
@@ -130,6 +137,7 @@ export function openCallControls(socket: Socket, consultationId: string, show: (
     try {
       const peer = new RTCPeerConnection({ iceServers: call.iceServers });
       call.peer = peer;
+      clearTimeout(call.ringTimer);
       update({ phase: 'connecting' });
       call.connectionTimer = setTimeout(() => finish(call, connectionFailure, true), 35000);
       peer.ontrack = ({ streams, track }) => {
@@ -166,6 +174,7 @@ export function openCallControls(socket: Socket, consultationId: string, show: (
     try {
       call.announced = true;
       update({ phase: 'ringing' });
+      watchRing(call);
       const reply = await request(call, 'call-invite');
       call.iceServers = reply.iceServers || [];
       await connectPeer(call);

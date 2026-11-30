@@ -2,10 +2,9 @@ const express = require('express');
 const multer = require('multer');
 const sharp = require('sharp');
 const crypto = require('node:crypto');
-const fs = require('node:fs/promises');
-const path = require('node:path');
+const { writePrivate, removePrivate } = require('../services/privateFiles');
 const { promisify } = require('node:util');
-const { state, update, directory, error, issueSession, session } = require('../services/advoTalkStore');
+const { state, update, error, issueSession, session } = require('../services/advoTalkStore');
 const { disconnectSession, isOnline } = require('../services/advoTalkSocket');
 
 const router = express.Router();
@@ -19,20 +18,20 @@ function text(value, max = 200) {
   return typeof value === 'string' ? value.trim().slice(0, max) : '';
 }
 
-function actor(req, res, next) {
+async function actor(req, res, next) {
   const token = (req.get('authorization') || '').replace(/^Bearer /i, '');
-  req.actor = session(token);
+  req.actor = await session(token);
   if (!req.actor) return next(error(401, 'Your session has expired. Please reconnect.'));
   next();
 }
 
-function profile(a) {
-  const reviews = state().reviews.filter(r => r.advocate_id === a.id);
+async function profile(a, snapshot) {
+  const reviews = snapshot.reviews.filter(r => r.advocate_id === a.id);
   return {
-    ...a.profile, id: a.id, bar_council_number: a.bar, is_online: isOnline(a.id), is_verified: false,
+    ...a.profile, id: a.id, bar_council_number: a.bar, is_online: await isOnline(a.id), is_verified: false,
     profile_photo_url: a.photo ? '/api/advocate-chat/advocates/' + a.id + '/photo' : null,
     rating: reviews.length ? reviews.reduce((total, r) => total + r.rating, 0) / reviews.length : 0,
-    total_consultations: state().consultations.filter(c => c.advocate_id === a.id && c.status === 'completed').length
+    total_consultations: snapshot.consultations.filter(c => c.advocate_id === a.id && c.status === 'completed').length
   };
 }
 
@@ -54,54 +53,68 @@ router.post('/register', upload, async (req, res) => {
   }
   const fee = Number(b.consultationFee), experience = Number(b.experience);
   if (!Number.isFinite(fee) || fee < 0 || !Number.isInteger(experience) || experience < 0) throw error(400, 'Check the consultation fee and years of practice.');
-  checkDuplicate(state(), email, bar);
+  checkDuplicate(await state(), email, bar);
   const id = crypto.randomUUID(), salt = crypto.randomBytes(16).toString('hex');
   const hash = (await scrypt(password, salt, 64)).toString('hex');
-  const folder = path.join(directory, 'registrations', id);
+  const folder = 'advotalk/registrations/' + id + '/';
   const documents = req.files?.documents || [], photo = req.files?.profilePhoto?.[0];
-  await fs.mkdir(folder, { recursive: true, mode: 0o700 });
+  const stored = [];
+  const allowed = ['application/pdf', 'image/jpeg', 'image/png', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'];
+  if (documents.some(file => !allowed.includes(file.mimetype))) throw error(400, 'Registration documents may be PDF, JPG, PNG, DOC or DOCX.');
+  let committing = false;
+  let account;
   try {
     if (photo) {
+      let bytes;
       try {
-        await sharp(photo.buffer, { limitInputPixels: 24000000 }).rotate().resize(400, 400, { fit: 'inside', withoutEnlargement: true }).jpeg().toFile(path.join(folder, 'photo.jpg'));
+        bytes = await sharp(photo.buffer, { limitInputPixels: 24000000 }).rotate().resize(400, 400, { fit: 'inside', withoutEnlargement: true }).jpeg().toBuffer();
       } catch { throw error(400, 'Choose a readable profile photo.'); }
+      await writePrivate(folder + 'photo.jpg', bytes, 'image/jpeg');
+      stored.push(folder + 'photo.jpg');
     }
-    for (let i = 0; i < documents.length; i++) {
-      const file = documents[i];
-      if (!['application/pdf', 'image/jpeg', 'image/png', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'].includes(file.mimetype)) throw error(400, 'Registration documents may be PDF, JPG, PNG, DOC or DOCX.');
-      await fs.writeFile(path.join(folder, 'evidence-' + i), file.buffer, { mode: 0o600, flag: 'wx' });
+    for (const [index, file] of documents.entries()) {
+      const key = folder + 'evidence-' + index;
+      await writePrivate(key, file.buffer, file.mimetype);
+      stored.push(key);
     }
     const a = { id, email, salt, hash, bar, phone: text(b.phone, 45), photo: !!photo, documents: documents.length, profile: {
       full_name: name, experience, consultation_fee: fee, specializations: list(b.specializations), languages: list(b.languages),
       city: text(b.city), state: text(b.state), bio: text(b.bio, 3000), education: text(b.education, 500), courts_practicing: text(b.courtsPracticing, 500)
     } };
-    update(draft => { checkDuplicate(draft, email, bar); draft.advocates.push(a); });
-    res.status(201).json({ success: true, advocate: profile(a) });
+    committing = true;
+    await update(draft => { checkDuplicate(draft, email, bar); draft.advocates.push(a); });
+    account = a;
   } catch (err) {
-    await fs.rm(folder, { recursive: true, force: true });
+    // A lost Redis reply can follow a successful commit. Keep its referenced files.
+    if (!committing || err.status === 409 || err.status === 503) {
+      await Promise.allSettled(stored.map(key => removePrivate(key)));
+    }
     throw err;
   }
+  res.status(201).json({ success: true, advocate: await profile(account, await state()) });
 });
 
 router.post('/login', async (req, res) => {
-  const a = state().advocates.find(person => person.email === text(req.body?.email).toLowerCase());
+  const snapshot = await state();
+  const a = snapshot.advocates.find(person => person.email === text(req.body?.email).toLowerCase());
   const password = req.body?.password;
   if (typeof password !== 'string' || password.length > 200) throw error(401, 'Check your email and password.');
   const candidate = await scrypt(password, a?.salt || 'unused-account', 64);
   if (!a || !crypto.timingSafeEqual(candidate, Buffer.from(a.hash, 'hex'))) throw error(401, 'Check your email and password.');
-  const token = update(d => issueSession(d, 'advocate', a.id, a.profile.full_name));
-  res.json({ success: true, token, advocate: profile(a) });
+  const token = await update(d => issueSession(d, 'advocate', a.id, a.profile.full_name));
+  res.json({ success: true, token, advocate: await profile(a, snapshot) });
 });
 
-router.get('/me', actor, (req, res) => {
-  const a = state().advocates.find(a => req.actor.role === 'advocate' && a.id === req.actor.id);
+router.get('/me', actor, async (req, res) => {
+  const snapshot = await state();
+  const a = snapshot.advocates.find(a => req.actor.role === 'advocate' && a.id === req.actor.id);
   if (!a) throw error(403, 'Sign in to the advocate portal.');
-  res.json({ success: true, advocate: profile(a) });
+  res.json({ success: true, advocate: await profile(a, snapshot) });
 });
 
-router.post('/logout', actor, (req, res) => {
-  update(d => { d.sessions = d.sessions.filter(s => s.hash !== req.actor.hash); });
-  disconnectSession(req.actor.hash);
+router.post('/logout', actor, async (req, res) => {
+  await update(d => { d.sessions = d.sessions.filter(s => s.hash !== req.actor.hash); });
+  await disconnectSession(req.actor.hash);
   res.json({ success: true });
 });
 
@@ -123,7 +136,7 @@ async function createVisitor(req, res) {
     id = 'firebase:' + user.localId;
     name = text(user.displayName, 80) || 'LegalSetu client';
   }
-  const token = update(d => issueSession(d, 'user', id, name));
+  const token = await update(d => issueSession(d, 'user', id, name));
   res.status(201).json({ success: true, token, visitor: { id, name } });
 }
 

@@ -71,6 +71,17 @@ For open-ended AI and generated explanations, set **`GEMINI_API_KEY`** in the lo
 
 The templates list the remaining optional settings. Rebuild the frontend after changing a public `VITE_*` value. Server secrets belong only in the server environment. Guest form links are bearer links. Anyone who receives a valid link can open that file on the same server. Use fictional documents for a shared demo. [Root environment template](.env.example)
 
+## Vercel deployment
+
+Vercel runs the root Dockerfile in the Container runtime. The frontend, API, Socket.IO endpoint, Poppler and OCR tools ship in one image. `vercel.json` selects the container preset, port 4000 and the Mumbai region. Docker Compose continues to use its own local volume.
+
+1. In Vercel, import this GitHub repository, or run `npx vercel link` from its root. Use a separate project if another deployment has its own accounts or documents.
+2. Connect a **private Vercel Blob** store and **Upstash for Redis** from the Vercel Marketplace to the Production environment. Select Mumbai to match the app. Keep Redis eviction disabled so consultation history is retained. For a free demo database, disable automatic upgrades. Use separate stores if you enable hosted previews. A newly connected private Blob store can authenticate using the project's OIDC identity. A legacy store can use its server-side `BLOB_READ_WRITE_TOKEN`.
+3. Set `PORT=4000` in project settings. The Redis integration supplies a TLS connection as `REDIS_URL` or `KV_URL`. For generated legal answers add `GEMINI_API_KEY` as a sensitive production variable. For optional Firebase sign-in add the public `VITE_FIREBASE_*` settings and allow your production domain under Firebase Authentication → Settings → Authorized domains.
+4. Run `npx vercel deploy --prod` from the linked checkout, or push to the project's connected production branch. Open its production domain and visit `/health`. A hosted build reports `private-blob` storage and `directUploads: true`. Try the sample form and download the completed PDF; open a client and advocate consultation in separate browsers to check the WebSocket connection.
+
+Forms, supporting documents, analyses and generated audio use private Blob objects. A form download link acts as a bearer link to that document. Larger uploads go directly to private Blob storage with a short-lived authorization; the server issues a single-use receipt. Redis retains accounts and messages and coordinates presence, invitations and calls between application instances. A platform restart can interrupt an active call. Reopen the consultation and redial. Configure a TURN relay if users on separate networks cannot connect directly. [Vercel container runtime](https://vercel.com/docs/functions/runtimes/container) · [Private Blob storage](https://vercel.com/docs/vercel-blob/private-storage)
+
 ## Run natively
 
 Use Node.js 22 and npm. Install Poppler (`pdftoppm` and `pdftotext` on PATH) for scanned PDFs and PDF previews. From the root:

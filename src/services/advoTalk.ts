@@ -103,7 +103,7 @@ export async function openAdvoSocket(role: 'visitor' | 'advocate', signal?: Abor
   signal?.throwIfAborted();
   let token = session.token;
   const socket = io(new URL(API_BASE_URL || window.location.origin, window.location.origin).origin, {
-    auth: { token }, forceNew: true, autoConnect: false
+    auth: { token }, transports: ['websocket'], forceNew: true, autoConnect: false
   });
   if (owner) {
     let attempted = false;
