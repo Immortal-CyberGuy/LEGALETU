@@ -54,7 +54,7 @@ jobs:
           app_image=$(docker inspect --format '{{.Image}}' "$(docker compose ps -q legalsetu)")
           docker run -d --name shared-state redis:7-alpine
           trap 'docker rm -f app-one app-two shared-state >/dev/null 2>&1 || true' EXIT
-          docker run --rm -v "$PWD/server/test:/app/test:ro" "$app_image" node --test /app/test/directUploads.test.cjs /app/test/hostedFiles.test.cjs
+          docker run --rm -v "$PWD/server/test:/app/test:ro" -v "$PWD/public:/public:ro" "$app_image" node --test /app/test/directUploads.test.cjs /app/test/hostedFiles.test.cjs
           for spec in "app-one 4101" "app-two 4102"; do
             read -r name port <<< "$spec"
             docker run -d --name "$name" --network container:shared-state \
