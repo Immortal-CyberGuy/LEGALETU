@@ -1,6 +1,8 @@
 {
   "hi": {
     "Home": "मुखपृष्ठ",
+    "AdvoTalk": "वकील से बात करें",
+    "Live": "लाइव",
     "Neeti": "नीति",
     "Document Analysis": "दस्तावेज़ विश्लेषण",
     "Constitution": "संविधान",
@@ -77,6 +79,8 @@
   },
   "bn": {
     "Home": "হোম",
+    "AdvoTalk": "আইনজীবীর সঙ্গে কথা বলুন",
+    "Live": "লাইভ",
     "Neeti": "নীতি",
     "Document Analysis": "নথি বিশ্লেষণ",
     "Constitution": "সংবিধান",
@@ -98,6 +102,8 @@
   },
   "te": {
     "Home": "ముఖపుట",
+    "AdvoTalk": "న్యాయవాదితో మాట్లాడండి",
+    "Live": "లైవ్",
     "Neeti": "నీతి",
     "Document Analysis": "పత్ర విశ్లేషణ",
     "Constitution": "రాజ్యాంగం",
@@ -119,6 +125,8 @@
   },
   "ta": {
     "Home": "முகப்பு",
+    "AdvoTalk": "வழக்கறிஞருடன் பேசுங்கள்",
+    "Live": "நேரலை",
     "Neeti": "நீதி",
     "Document Analysis": "ஆவணப் பகுப்பாய்வு",
     "Constitution": "அரசமைப்பு",
@@ -140,6 +148,8 @@
   },
   "mr": {
     "Home": "मुख्यपृष्ठ",
+    "AdvoTalk": "वकिलांशी बोला",
+    "Live": "थेट",
     "Neeti": "नीती",
     "Document Analysis": "दस्तऐवज विश्लेषण",
     "Constitution": "संविधान",
@@ -161,6 +171,8 @@
   },
   "gu": {
     "Home": "મુખ્ય પૃષ્ઠ",
+    "AdvoTalk": "વકીલ સાથે વાત કરો",
+    "Live": "લાઇવ",
     "Neeti": "નીતિ",
     "Document Analysis": "દસ્તાવેજ વિશ્લેષણ",
     "Constitution": "બંધારણ",
@@ -182,6 +194,8 @@
   },
   "kn": {
     "Home": "ಮುಖಪುಟ",
+    "AdvoTalk": "ವಕೀಲರೊಂದಿಗೆ ಮಾತನಾಡಿ",
+    "Live": "ಲೈವ್",
     "Neeti": "ನೀತಿ",
     "Document Analysis": "ದಾಖಲೆ ವಿಶ್ಲೇಷಣೆ",
     "Constitution": "ಸಂವಿಧಾನ",
@@ -203,6 +217,8 @@
   },
   "ml": {
     "Home": "മുഖപ്പേജ്",
+    "AdvoTalk": "അഭിഭാഷകനോട് സംസാരിക്കുക",
+    "Live": "തത്സമയം",
     "Neeti": "നീതി",
     "Document Analysis": "രേഖാ വിശകലനം",
     "Constitution": "ഭരണഘടന",
@@ -224,6 +240,8 @@
   },
   "or": {
     "Home": "ମୁଖ୍ୟ ପୃଷ୍ଠା",
+    "AdvoTalk": "ଓକିଲଙ୍କ ସହ କଥା ହୁଅନ୍ତୁ",
+    "Live": "ଲାଇଭ୍",
     "Neeti": "ନୀତି",
     "Document Analysis": "ଦଲିଲ ବିଶ୍ଳେଷଣ",
     "Constitution": "ସମ୍ବିଧାନ",
@@ -245,6 +263,8 @@
   },
   "pa": {
     "Home": "ਮੁੱਖ ਪੰਨਾ",
+    "AdvoTalk": "ਵਕੀਲ ਨਾਲ ਗੱਲ ਕਰੋ",
+    "Live": "ਲਾਈਵ",
     "Neeti": "ਨੀਤੀ",
     "Document Analysis": "ਦਸਤਾਵੇਜ਼ ਵਿਸ਼ਲੇਸ਼ਣ",
     "Constitution": "ਸੰਵਿਧਾਨ",
@@ -266,6 +286,8 @@
   },
   "as": {
     "Home": "মুখ্য পৃষ্ঠা",
+    "AdvoTalk": "অধিবক্তাৰ সৈতে কথা পাতক",
+    "Live": "লাইভ",
     "Neeti": "নীতি",
     "Document Analysis": "নথি বিশ্লেষণ",
     "Constitution": "সংবিধান",
@@ -287,6 +309,8 @@
   },
   "ur": {
     "Home": "مرکزی صفحہ",
+    "AdvoTalk": "وکیل سے بات کریں",
+    "Live": "لائیو",
     "Neeti": "نیتی",
     "Document Analysis": "دستاویز کا تجزیہ",
     "Constitution": "آئین",

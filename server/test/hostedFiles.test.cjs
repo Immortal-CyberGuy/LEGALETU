@@ -5,6 +5,7 @@ const path = require('node:path');
 const { once } = require('node:events');
 const express = require('express');
 const { PDFDocument } = require('pdf-lib');
+const { createHash } = require('node:crypto');
 
 test('a second instance can fill, download and reopen files through private Blob storage', async t => {
   // No provider credentials or live uploads. These two routers share only the simulated Blob store.
@@ -50,17 +51,24 @@ test('a second instance can fill, download and reopen files through private Blob
     return data;
   }
   const [first, second] = endpoints;
-  const sample = await (await fetch(first + '/api/forms/sample')).blob();
+  const sampleResponse = await fetch(first + '/api/forms/sample');
+  assert.equal(sampleResponse.status, 200);
+  const sample = await sampleResponse.blob();
+  assert.equal(createHash('sha256').update(Buffer.from(await sample.arrayBuffer())).digest('hex'),
+    'cadf0d3975a3730c9577938a680feb78d7c9ccbc130d19cde3278ce2fd6454e9');
   const body = new FormData();
   body.set('form', sample, 'practice.pdf');
   const form = await post(first, '/api/forms/upload', body);
-  const values = { 'Full name': 'Fictional Name', 'District': 'Pune' };
+  assert.equal(form.native, true);
+  const values = { 'Full name': 'Fictional Name', Age: '24', College: 'Sample College' };
+  assert.deepEqual(form.formFields.map(field => field.label).sort(), Object.keys(values).sort());
   const answers = Object.fromEntries(form.formFields.map(field => [field.id, values[field.label]]));
   const filled = await post(second, '/api/forms/fill', { formId: form.formId, formData: answers });
   const download = await fetch(first + filled.downloadUrl);
   assert.equal(download.status, 200);
   assert.equal(download.headers.get('cache-control'), 'private, no-store');
   const pdf = await PDFDocument.load(await download.arrayBuffer());
+  assert.equal(pdf.getForm().getTextField('Age').acroField.getWidgets().length, 2);
   for (const [label, answer] of Object.entries(values)) assert.equal(pdf.getForm().getTextField(label).getText(), answer);
   assert.deepEqual([...objects.keys()].filter(key => key.startsWith('forms/')).sort(), [
     'forms/' + form.formId + '/info.json', 'forms/' + form.formId + '/source.pdf'

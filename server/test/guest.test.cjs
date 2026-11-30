@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { once } = require('node:events');
 const { PDFDocument } = require('pdf-lib');
+const { createHash } = require('node:crypto');
 
 test('a guest can use the bundled sources and take a completed form away without credentials', async t => {
   const original = process.cwd();
@@ -50,16 +51,21 @@ test('a guest can use the bundled sources and take a completed form away without
 
   const blank = await fetch(url + '/api/forms/sample');
   assert.equal(blank.status, 200);
+  const originalForm = await blank.blob();
+  assert.equal(createHash('sha256').update(Buffer.from(await originalForm.arrayBuffer())).digest('hex'),
+    'cadf0d3975a3730c9577938a680feb78d7c9ccbc130d19cde3278ce2fd6454e9');
   const formBody = new FormData();
-  formBody.set('form', await blank.blob(), 'sample-form.pdf');
+  formBody.set('form', originalForm, 'test_form.pdf');
   const form = await post('/api/forms/upload', formBody);
-  const values = { 'Full name': 'Asha Demo', District: 'Pune' };
+  assert.equal(form.native, true);
+  const values = { 'Full name': 'Asha Demo', Age: '22', College: 'Demo College' };
   assert.deepEqual(form.formFields.map(field => field.label).sort(), Object.keys(values).sort());
   const formData = Object.fromEntries(form.formFields.map(field => [field.id, values[field.label]]));
   const filled = await post('/api/forms/fill', { formId: form.formId, formData });
   const response = await fetch(url + filled.downloadUrl);
   assert.match(response.headers.get('content-type'), /pdf/);
   const pdf = await PDFDocument.load(await response.arrayBuffer());
+  assert.equal(pdf.getForm().getTextField('Age').acroField.getWidgets().length, 2);
   for (const [name, value] of Object.entries(values)) {
     assert.equal(pdf.getForm().getTextField(name).getText(), value);
   }

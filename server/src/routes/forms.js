@@ -4,7 +4,7 @@ const path = require('node:path');
 const fs = require('node:fs/promises');
 const { randomUUID } = require('node:crypto');
 const sharp = require('sharp');
-const { PDFDocument, StandardFonts } = require('pdf-lib');
+const { PDFDocument } = require('pdf-lib');
 const { questionsForNativeFields } = require('../services/aiVisionService');
 const { nativeFields, detectFlatFields } = require('../services/formFieldService');
 const { fillForm, inputError } = require('../services/formFillingService');
@@ -40,19 +40,25 @@ function checkPage(number, count) {
 
 router.use((req, res, next) => { res.set('Cache-Control', 'private, no-store'); next(); });
 
-router.get('/sample', async (req, res) => {
-  const pdf = await PDFDocument.create();
-  const page = pdf.addPage([595, 842]);
-  const font = await pdf.embedFont(StandardFonts.Helvetica);
-  page.drawText('LegalSetu practice form', { x: 56, y: 760, font, size: 23 });
-  page.drawText('Use fictional details to try the form assistant.', { x: 56, y: 728, font, size: 12 });
-  for (const [index, label] of ['Full name', 'District'].entries()) {
-    const y = 640 - index * 85;
-    page.drawText(label, { x: 56, y: y + 32, font, size: 13 });
-    pdf.getForm().createTextField(label).addToPage(page, { x: 56, y, width: 370, height: 25, font });
-  }
-  res.type('application/pdf').send(Buffer.from(await pdf.save()));
+const samplePdf = require('node:fs').readFileSync(path.join(__dirname, '../samples/test_form.pdf'));
+
+router.get('/sample', (req, res) => {
+  res.type('pdf').set('Content-Disposition', 'inline; filename="test_form.pdf"').send(samplePdf);
 });
+
+// The original has printed lines. Add transparent fields only to the working copy.
+function addSampleFields(pdf) {
+  const page = pdf.getPage(0);
+  const form = pdf.getForm();
+  const name = form.createTextField('Full name');
+  const age = form.createTextField('Age');
+  const college = form.createTextField('College');
+  const style = { height: 12, borderWidth: 0, borderColor: undefined, backgroundColor: undefined };
+  name.addToPage(page, { ...style, x: 98.5, y: 703, width: 122 });
+  age.addToPage(page, { ...style, x: 89.5, y: 690, width: 48.5 });
+  age.addToPage(page, { ...style, x: 172, y: 690, width: 48.5 });
+  college.addToPage(page, { ...style, x: 340, y: 690, width: 177 });
+}
 
 router.post('/upload', upload.single('form'), async (req, res) => {
   if (!req.file) throw inputError('Choose a PDF, JPG or PNG form.');
@@ -78,11 +84,19 @@ router.post('/upload', upload.single('form'), async (req, res) => {
       } catch { throw inputError('Choose a readable PNG or JPG image under 36 megapixels.'); }
     } else {
       let pdf;
-      try { pdf = await PDFDocument.load(req.file.buffer); native = nativeFields(pdf); }
+      let bytes = req.file.buffer;
+      try {
+        pdf = await PDFDocument.load(bytes);
+        if (bytes.equals(samplePdf)) {
+          addSampleFields(pdf);
+          bytes = await pdf.save();
+        }
+        native = nativeFields(pdf);
+      }
       catch { throw inputError('Choose a readable, unlocked PDF.'); }
       pageCount = pdf.getPageCount();
       if (!pageCount) throw inputError('This PDF has no pages.');
-      await fs.writeFile(path.join(job, 'source.pdf'), req.file.buffer, { mode: 0o600 });
+      await fs.writeFile(path.join(job, 'source.pdf'), bytes, { mode: 0o600 });
     }
     const language = /^[a-z]{2}(?:-[A-Z]{2})?$/.test(req.body.language || '') ? req.body.language : 'en';
     const metadata = { image, pageCount, language, native };

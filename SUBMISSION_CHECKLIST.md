@@ -7,7 +7,7 @@ The [Idea, builder prompt and Impact drafts](ROUND_ONE.md) use one rental-agreem
 ## 1. Reproduce the judge’s startup path
 
 - [x] Guest startup and data storage use one server and a local volume. Optional Firebase, MySQL, AWS and Google speech credentials are unnecessary for the sample workflows.
-- [x] The repeatable guest test opens the bundled Constitution, uploads the actual sample rental PDF, retrieves its 30-day notice clause, and downloads a completed practice PDF with the two entered answers.
+- [x] The repeatable guest test opens the bundled Constitution, uploads the actual sample rental PDF, retrieves its 30-day notice clause, and downloads the completed sample PDF with name, age and college filled in.
 - [x] Separate keyless checks exercised PNG and JPEG forms, two-page PDF placement and Hindi form text. The templates and Docker Compose configuration validate with the optional credentials empty.
 - [x] A fresh Ubuntu runner built and started the Docker image from the public checkout with zero credentials. It checked the homepage and health endpoint, downloaded the sample PDF, uploaded it and retrieved the 30-day clause. A second container used separate client and advocate Socket.IO sessions to check live delivery and consultation privacy. [Passing Linux Docker run](https://github.com/Immortal-CyberGuy/LEGALETU/actions/runs/46299534516)
 - [x] A guest Chrome session with Firebase and Gemini disabled completed the sample-document chat and Hindi Constitution search. A live Gemini request separately returned Hindi legal information and a Hindi summary of the sample lease.

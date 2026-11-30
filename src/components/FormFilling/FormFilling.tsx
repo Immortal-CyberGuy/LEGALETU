@@ -119,7 +119,7 @@ const FormFilling: React.FC = () => {
     try {
       const sample = await fetch(api + '/sample');
       if (!sample.ok) throw new Error('The sample could not be opened.');
-      selectFile(new File([await sample.blob()], 'LegalSetu practice form.pdf', { type: 'application/pdf' }));
+      selectFile(new File([await sample.blob()], 'test_form.pdf', { type: 'application/pdf' }));
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(''); }
   }

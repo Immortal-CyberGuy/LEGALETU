@@ -55,7 +55,6 @@ const Header: React.FC<HeaderProps> = ({
     { name: 'Document Analysis', id: 'documents' },
     { name: 'Constitution', id: 'cases' }, 
     { name: 'Form Assistant', id: 'forms' },
-    { name: 'About Us', id: 'about_us' },
   ];
 
   const getUserLabel = () =>
@@ -141,7 +140,7 @@ const Header: React.FC<HeaderProps> = ({
             }`}
           >
             <LocalizedText text={item.name} />
-            {item.id === 'advocate-chat' && <span aria-hidden="true" className="ml-1 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">Live</span>}
+            {item.id === 'advocate-chat' && <span aria-hidden="true" className="ml-1 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800"><LocalizedText text="Live" /></span>}
             {activeSection === item.id && (
               <motion.div
                 layoutId="activeTab"
@@ -269,7 +268,7 @@ const Header: React.FC<HeaderProps> = ({
             }`}
           >
             <LocalizedText text={item.name} />
-            {item.id === 'advocate-chat' && <span aria-hidden="true" className="ml-1 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">Live</span>}
+            {item.id === 'advocate-chat' && <span aria-hidden="true" className="ml-1 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800"><LocalizedText text="Live" /></span>}
           </button>
         ))}
 

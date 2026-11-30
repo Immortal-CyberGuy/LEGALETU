@@ -10,6 +10,7 @@ dist/
 uploads/
 *.pdf
 !public/sample-rental-agreement.pdf
+!server/src/samples/test_form.pdf
 .DS_Store
 
 .vercel/
